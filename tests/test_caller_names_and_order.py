@@ -327,3 +327,74 @@ def test_row_limit_is_a_setting_and_caps_the_listed_rows(tmp_path):
     assert len(rows) == 5
     # The five most recent survive; the cap trims the tail, never the head.
     assert [r["id"] for r in rows] == ["row-00", "row-01", "row-02", "row-03", "row-04"]
+
+
+@pytest.mark.asyncio
+async def test_a_private_origin_still_appears_in_the_live_view(tmp_path):
+    """A private lane is still a connection. Hiding it makes the live view lie."""
+    policy = {
+        "origins": [
+            {
+                "name": "private-lane",
+                "source_networks": ["203.0.113.10/32"],
+                "private": True,
+            }
+        ],
+        "tag_resolver": "static",
+    }
+    (tmp_path / "origin_policy.json").write_text(json.dumps(policy))
+
+    app = create_app(str(tmp_path), background=False)
+    shared = Client(name="Shared access")
+    app.state.store.save(
+        Configuration(
+            clients=[shared],
+            security=Security(
+                operator_auth_enabled=False,
+                client_auth_enabled=False,
+                anonymous_client_id=shared.id,
+            ),
+        )
+    )
+    store = app.state.store
+    store.source_names = SourceNames(ttl=60, runner=fake_runner({}))
+    now = time.time()
+    insert_caller(
+        store,
+        "private-caller",
+        {
+            "seen": now,
+            "source_address": "203.0.113.10",
+            "source_key": "addr:203.0.113.10",
+            "name": "Unidentified caller",
+            "last_seen": now,
+        },
+    )
+    event_body = {
+        "id": "private-event",
+        "ts": now,
+        "status": "completed",
+        "model": "auto",
+        "caller": {
+            "source_address": "203.0.113.10",
+            "source_key": "addr:203.0.113.10",
+        },
+        "usage": {"prompt_tokens": 10},
+    }
+    with store.lock:
+        store.db.execute(
+            "INSERT OR REPLACE INTO events VALUES (?, ?, ?)",
+            ("private-event", now, json.dumps(event_body)),
+        )
+        store.db.commit()
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app, client=("127.0.0.1", 50000)),
+        base_url="http://localhost",
+    ) as http:
+        payload = (await http.get("/api/state")).json()
+
+    served = [row["id"] for row in payload["observed_callers"]]
+    assert "private-caller" in served
+    event_ids = [row["id"] for row in payload["events"]]
+    assert "private-event" in event_ids

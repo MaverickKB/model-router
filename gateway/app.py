@@ -54,7 +54,6 @@ def create_app(state_dir: str | None = None, background=True, transport=None, sp
         debug = None
     identity = Identity(store)
     origins = OriginPolicy(str(store.directory))
-    store.private_event_filter = origins.is_private_event
     http = httpx.AsyncClient(
         transport=transport,
         follow_redirects=False,
@@ -356,9 +355,7 @@ def create_app(state_dir: str | None = None, background=True, transport=None, sp
         )
         return {
             "setup_required": store.setup_required,
-            "observed_callers": [
-                c for c in connections if not origins.is_private_caller(c)
-            ],
+            "observed_callers": connections,
             "config": config.model_dump(),
             "network": await asyncio.to_thread(
                 network_view,
