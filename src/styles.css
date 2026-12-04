@@ -1044,6 +1044,58 @@ code {
   color: #7c7c7c;
   margin: 0 0 7px;
 }
+.caller-usage-panel {
+  padding: 25px;
+  width: 100%;
+}
+.caller-usage-panel h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+}
+.caller-usage-panel h2 > span {
+  color: #7d7d7d;
+  font-size: 11px;
+  font-weight: 400;
+}
+.caller-usage-panel > p {
+  font-size: 10px;
+  color: #7e7e7e;
+  margin: 8px 0 22px;
+}
+.caller-usage-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+}
+.caller-usage-table th,
+.caller-usage-table td {
+  padding: 9px 10px;
+  text-align: right;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.caller-usage-table th:first-child,
+.caller-usage-table td:first-child {
+  text-align: left;
+}
+.caller-usage-table th {
+  color: var(--muted);
+  font-weight: 500;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+.caller-usage-table small {
+  display: block;
+  color: var(--muted);
+  font-size: 10px;
+  margin-top: 2px;
+}
+.caller-usage-panel > button {
+  margin-top: 18px;
+}
 .detail-empty {
   flex: 1;
   display: flex;
@@ -2323,4 +2375,111 @@ button.account-row:hover {
 }
 .usage-meter i > b.over {
   background: #d2b875;
+}
+
+/* Usage page: totals, per-caller, per-model and per-account accounting. */
+.usage-page {
+  padding: 4px 2px 40px;
+}
+.usage-cards {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin: 20px 0 14px;
+}
+.usage-card {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.usage-card > span {
+  color: var(--muted);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+.usage-card > strong {
+  font-size: 22px;
+  font-weight: 500;
+}
+.usage-card > small {
+  color: var(--muted);
+  font-size: 10px;
+}
+.usage-page > section {
+  margin-top: 26px;
+}
+.usage-page > section > h2,
+.account-usage-panel > h3,
+.account-usage-panel > h4 {
+  font-size: 13px;
+  font-weight: 500;
+  margin: 0 0 6px;
+}
+.usage-page > section > p,
+.account-usage-panel {
+  font-size: 10px;
+  color: var(--muted);
+}
+.usage-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+  margin: 10px 0 22px;
+}
+.usage-table th,
+.usage-table td {
+  padding: 8px 9px;
+  text-align: right;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.usage-table th:first-child,
+.usage-table td:first-child {
+  text-align: left;
+  white-space: normal;
+}
+.usage-table th {
+  color: var(--muted);
+  font-weight: 500;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+.usage-table small {
+  display: block;
+  color: var(--muted);
+  font-size: 10px;
+  margin-top: 2px;
+}
+.price-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+  margin: 14px 0;
+}
+.price-table th,
+.price-table td {
+  padding: 6px 8px;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+}
+.price-table th {
+  color: var(--muted);
+  font-weight: 500;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+.price-table input {
+  width: 100%;
+  min-width: 80px;
+}
+@media (max-width: 900px) {
+  .usage-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }

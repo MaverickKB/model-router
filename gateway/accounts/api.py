@@ -17,6 +17,7 @@ from ..store import Store
 from .devices import PEER_RULE, canonical_address, peer_bound, shadowing
 from .limits import AccountLimits
 from .principal import derive_principal, level_for
+from ..usage_report import account_report, portal_usage
 
 USERNAME = re.compile(r"^[a-z0-9][a-z0-9._-]{1,63}$")
 USERNAME_RULE = (
@@ -221,11 +222,14 @@ def admin_router(store: Store, identity, discovery, proxy, portal=None) -> APIRo
         account = existing(account_id)
 
         def load():
+            config = store.config()
+            now = time.time()
             return {
                 "account": summaries([account])[0],
                 "keys": store.account_keys(account_id),
                 "devices": store.devices_for(account_id),
                 "usage_windows": store.usage_windows(account_id),
+                "usage": account_report(store, config, account, now, proxy.limits),
             }
 
         return await asyncio.to_thread(load)
@@ -437,6 +441,15 @@ def portal_router(store: Store, identity, portal, discovery, proxy) -> APIRouter
     @router.put("/password")
     async def change_password(body: ChangePassword, request: Request):
         return await portal.change_password(request, body)
+
+    @router.get("/usage")
+    async def usage(request: Request):
+        """This account's own token history, key split, budget and charge."""
+        account = await portal.require_account(request)
+        config, now = store.config(), time.time()
+        return await asyncio.to_thread(
+            portal_usage, store, config, account, now, proxy.limits
+        )
 
     @router.post("/keys", status_code=201)
     async def create_key(body: CreateKey, request: Request):

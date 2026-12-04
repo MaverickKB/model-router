@@ -4,9 +4,16 @@ import { DiscoveryEditor } from "../editors/DiscoveryEditor";
 import type { Config } from "../types";
 import { AccessSettings } from "./AccessSettings";
 import { AccountsSettings } from "./AccountsSettings";
+import { BillingSettings } from "./BillingSettings";
 import { UpdatesSettings } from "./UpdatesSettings";
 
-export const SECTIONS = ["Access", "Accounts", "Discovery", "Updates"] as const;
+export const SECTIONS = [
+  "Access",
+  "Accounts",
+  "Billing",
+  "Discovery",
+  "Updates",
+] as const;
 export type Section = (typeof SECTIONS)[number];
 
 export function SettingsPage({
@@ -103,6 +110,14 @@ export function SettingsPage({
           baseUrl={baseUrl}
           levelsInUse={levelsInUse}
         />
+      </div>
+      <div
+        role="tabpanel"
+        id="settings-panel-Billing"
+        aria-labelledby="settings-tab-Billing"
+        hidden={section !== "Billing"}
+      >
+        <BillingSettings config={config} save={save} />
       </div>
       <div
         role="tabpanel"

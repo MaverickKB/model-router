@@ -1,4 +1,10 @@
-import type { TokenBudget } from "../types";
+import type {
+  KeyUsageEntry,
+  ModelUsageEntry,
+  TokenBudget,
+  UsageCharge,
+  UsageRanges,
+} from "../types";
 
 export interface PortalStatus {
   enabled: boolean;
@@ -39,6 +45,16 @@ export interface PortalUsage {
   active_requests: number;
   max_concurrency: number | null;
   resets_at: number;
+}
+export interface PortalUsageHistory {
+  generated_at: number;
+  ranges: UsageRanges;
+  models: ModelUsageEntry[];
+  charge: UsageCharge;
+  budget: TokenBudget | null;
+  live: PortalUsage | null;
+  keys: KeyUsageEntry[];
+  currency: string;
 }
 export interface PortalKey {
   id: string;

@@ -125,6 +125,12 @@ export interface AccountsSettings {
   device_registration_enabled: boolean;
   session_hours: number;
 }
+export interface ModelPrice {
+  model_pattern: string;
+  prompt_per_million: number;
+  completion_per_million: number;
+  currency: string;
+}
 export interface UpdatesSettings {
   check_enabled: boolean;
   repository: string;
@@ -150,6 +156,7 @@ export interface Config {
   discovery: Discovery;
   accounts: AccountsSettings;
   account_levels: AccountLevel[];
+  pricing: ModelPrice[];
   updates: UpdatesSettings;
 }
 export interface Candidate {
@@ -310,6 +317,7 @@ export interface State {
   engine_merge_suggestions?: EngineMergeSuggestion[];
   clients: Client[];
   events: Job[];
+  caller_usage?: CallerUsageReport;
   discovery: {
     scanning: boolean;
     last_scan: number;
@@ -423,11 +431,101 @@ export interface UsageWindow {
   estimated_tokens: number;
   requests: number;
 }
+export interface CallerUsageTotals {
+  prompt_tokens: number;
+  completion_tokens: number;
+  estimated_tokens: number;
+  requests: number;
+  total_tokens: number;
+}
+
+export interface CallerUsageEntry {
+  source_key: string;
+  label: string;
+  login: string;
+  first_seen: number | null;
+  last_seen: number | null;
+  day: CallerUsageTotals;
+  week: CallerUsageTotals;
+  month: CallerUsageTotals;
+  all_time: CallerUsageTotals;
+}
+
+export interface CallerUsageReport {
+  generated_at: number;
+  accounting_since: number | null;
+  callers: CallerUsageEntry[];
+}
+
+export interface UsageRanges {
+  day: CallerUsageTotals;
+  week: CallerUsageTotals;
+  month: CallerUsageTotals;
+  all_time: CallerUsageTotals;
+}
+
+export interface UsageCharge {
+  prompt_cost: number;
+  completion_cost: number;
+  estimated_cost: number;
+  total_cost: number;
+  currency: string;
+  priced_tokens: number;
+  unpriced_tokens: number;
+  day: number;
+  week: number;
+  month: number;
+  all_time: number;
+}
+
+export interface ModelUsageEntry extends UsageRanges {
+  model: string;
+}
+
+export interface CallerUsageDetail extends CallerUsageEntry {
+  account_id?: string;
+  models: ModelUsageEntry[];
+  charge: UsageCharge;
+}
+
+export interface UsageSummary {
+  generated_at: number;
+  accounting_since: number | null;
+  currency: string;
+  totals: UsageRanges;
+  charge: UsageCharge;
+  models: ModelUsageEntry[];
+  callers: CallerUsageDetail[];
+}
+
+export interface KeyUsageEntry {
+  key_id: string;
+  name: string;
+  ranges: UsageRanges;
+}
+
+export interface AccountUsageReport {
+  account_id: string;
+  username: string;
+  name: string;
+  status: AccountSummary["status"];
+  level_id: string;
+  level_name: string;
+  budget: TokenBudget | null;
+  max_concurrency: number | null;
+  live: AccountUsage | null;
+  ranges: UsageRanges;
+  models: ModelUsageEntry[];
+  charge: UsageCharge;
+  keys: KeyUsageEntry[];
+}
+
 export interface AccountDetail {
   account: AccountSummary;
   keys: AccountKey[];
   devices: RegisteredDevice[];
   usage_windows: UsageWindow[];
+  usage: AccountUsageReport;
 }
 export interface ActivationLink {
   token: string;

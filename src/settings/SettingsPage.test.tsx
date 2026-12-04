@@ -58,13 +58,18 @@ describe("Saved settings and inherited choices", () => {
     expect(discovery).toHaveTextContent(
       "receive requests allowed by caller policies",
     );
-    // The Accounts tab is reachable by click and by arrow keys across all three.
+    // The Accounts tab is reachable by click and by arrow keys across all four.
     await user.click(screen.getByRole("tab", { name: "Accounts" }));
     const accounts = screen.getByRole("region", {
       name: "Saved accounts state",
     });
     expect(accounts).toBeVisible();
     expect(accounts).toHaveTextContent("User accounts off");
+    await user.keyboard("{ArrowRight}");
+    expect(screen.getByRole("tab", { name: "Billing" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
     await user.keyboard("{ArrowRight}");
     expect(screen.getByRole("tab", { name: "Discovery" })).toHaveAttribute(
       "aria-selected",

@@ -38,6 +38,8 @@ from .adapters.jevos_native import MAX_BODY as NATIVE_BODY_LIMIT
 from .routing import client_reason, decide, matches, route_requires_caller_key
 from .schema import Configuration, Engine
 from .security.body_limit import BodyLimit
+from .usage_principals import resolve as resolve_principal
+from .usage_report import caller_report, principal_usage_report
 from .speech import register_speech, speech_decision
 from .store import Conflict, Store
 from .topology import route_map
@@ -54,7 +56,6 @@ def create_app(state_dir: str | None = None, background=True, transport=None, sp
         debug = None
     identity = Identity(store)
     origins = OriginPolicy(str(store.directory))
-    store.private_event_filter = origins.is_private_event
     http = httpx.AsyncClient(
         transport=transport,
         follow_redirects=False,
@@ -356,9 +357,7 @@ def create_app(state_dir: str | None = None, background=True, transport=None, sp
         )
         return {
             "setup_required": store.setup_required,
-            "observed_callers": [
-                c for c in connections if not origins.is_private_caller(c)
-            ],
+            "observed_callers": connections,
             "config": config.model_dump(),
             "network": await asyncio.to_thread(
                 network_view,
@@ -372,6 +371,7 @@ def create_app(state_dir: str | None = None, background=True, transport=None, sp
             "route_map": route_map(config, engines, connections, store.accounts()),
             "account_levels_in_use": store.level_account_counts(),
             "events": await asyncio.to_thread(store.events),
+            "caller_usage": await asyncio.to_thread(store.caller_usage_ranges),
             "clients": [
                 {**c.model_dump(), "has_key": store.has_key(c.id)}
                 for c in config.clients
@@ -592,6 +592,70 @@ def create_app(state_dir: str | None = None, background=True, transport=None, sp
             "principals": rows,
             "total_tokens": sum(row["total_tokens"] for row in rows),
         }
+
+    @management.get("/usage/callers")
+    async def caller_usage(request: Request):
+        """Token totals per caller source for day, week, 30 days and all time."""
+        await identity.require_operator(request)
+        return await asyncio.to_thread(store.caller_usage_ranges)
+
+    @management.get("/usage/summary")
+    async def usage_summary(request: Request):
+        """Overall, per-caller and per-model totals with an estimated charge.
+
+        Counting only. No limit is applied by reading this.
+        """
+        await identity.require_operator(request)
+        config = store.config()
+        now = time.time()
+        return await asyncio.to_thread(caller_report, store, config, now)
+
+    @management.get("/usage/me")
+    async def usage_me(request: Request):
+        """A caller's own token totals and charge, resolved from its identity.
+
+        A signed-in portal account sees its account total. Any other caller
+        sees the principal its request resolves to: an account key, a client
+        key, an origin, or its own source address on the shared lane. No other
+        caller's numbers are returned.
+        """
+        config = store.config()
+        now = time.time()
+        if config.accounts.enabled:
+            account = None
+            try:
+                account = await portal.require_account(request)
+            except HTTPException:
+                account = None
+            if account is not None:
+                principal = {
+                    "principal": "account:" + account["id"],
+                    "kind": "account",
+                    "label": account["name"],
+                    "login": account["username"],
+                    "source_address": request.client.host if request.client else "",
+                }
+                report = await asyncio.to_thread(
+                    principal_usage_report, store, config, principal, now
+                )
+                level = level_for(config, account["level_id"])
+                if level is not None:
+                    report["budget"] = proxy.limits.snapshot(account["id"], level, now)
+                return report
+        client = await identity.identify(request)
+        if getattr(request.state, "identity_basis", "") == "api_key":
+            # identify() records the client policy, not a caller observation.
+            # Give the resolver the policy name so a keyed caller reports as a
+            # key instead of falling back to its source address.
+            request.state.caller = {
+                "policy_id": client.id,
+                "name": client.name,
+                "source_login": "",
+            }
+        principal = resolve_principal(request)
+        return await asyncio.to_thread(
+            principal_usage_report, store, config, principal, now
+        )
 
     @management.post("/discover")
     async def discover(request: Request):

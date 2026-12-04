@@ -10,6 +10,7 @@ import type {
 } from "../types";
 import { ActivationDialog } from "./ActivationDialog";
 import { concurrencyLabel, UsageMeter } from "./UsageMeter";
+import { AccountUsagePanel } from "../views/UsageView";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -171,6 +172,7 @@ export function AccountDetail({
           {account.usage && (
             <p className="hint">{concurrencyLabel(account.usage)}</p>
           )}
+          {detail?.usage && <AccountUsagePanel usage={detail.usage} />}
           {windows.length ? (
             <div className="account-rows" aria-label="Usage windows">
               {windows.map((row) => {

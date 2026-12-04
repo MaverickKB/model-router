@@ -27,6 +27,9 @@ import { ConnectionDialog } from "./views/ConnectionDialog";
 import { JobDialog } from "./views/JobDialog";
 import { RoutesView } from "./views/RoutesView";
 import { TrafficView } from "./views/TrafficView";
+import { UsageView } from "./views/UsageView";
+import { useUsageSummary } from "./useUsageSummary";
+import { useAccounts } from "./useAccounts";
 
 import { EngineCard } from "./EngineCard";
 import { performanceRefreshKey, rowsForEngine } from "./performance-format";
@@ -35,9 +38,17 @@ import { SettingsPage, type Section } from "./settings/SettingsPage";
 import { MergeEnginesDialog } from "./editors/MergeEnginesDialog";
 import { engineUrls } from "./engine-addresses";
 
-type Tab = "Overview" | "Traffic" | "Network" | "Routes" | "Callers" | "Settings";
+type Tab =
+  | "Overview"
+  | "Traffic"
+  | "Network"
+  | "Routes"
+  | "Callers"
+  | "Usage"
+  | "Settings";
 export function App() {
   const { state, locked, connectionError, reload } = useRouterState();
+  const { accounts } = useAccounts();
   const [error, setError] = useState("");
   const [tab, setTab] = useState<Tab>("Overview");
   const [settingsSection, setSettingsSection] = useState<Section>("Access");
@@ -59,6 +70,9 @@ export function App() {
     performanceHours,
     tab === "Overview" && state !== null && !locked,
     performanceRefreshKey(state),
+  );
+  const { summary: usageSummary, error: usageError } = useUsageSummary(
+    tab === "Usage" && state !== null && !locked,
   );
   async function action(fn: () => Promise<unknown>) {
     try {
@@ -237,7 +251,15 @@ export function App() {
       <nav className="topbar paper" aria-label="Main navigation">
         <div className="tabs">
           {(
-            ["Overview", "Traffic", "Network", "Routes", "Callers", "Settings"] as Tab[]
+            [
+              "Overview",
+              "Traffic",
+              "Network",
+              "Routes",
+              "Callers",
+              "Usage",
+              "Settings",
+            ] as Tab[]
           ).map((t) => (
             <button
               key={t}
@@ -632,6 +654,7 @@ export function App() {
               save={save}
               clients={state.clients}
               callers={state.observed_callers}
+              usage={state?.caller_usage ?? null}
               onRenameSource={renameCallerSource}
               onDelete={() =>
                 action(async () => {
@@ -645,6 +668,13 @@ export function App() {
                   setClient(null);
                 })
               }
+            />
+          )}
+          {tab === "Usage" && (
+            <UsageView
+              summary={usageSummary}
+              accounts={accounts}
+              error={usageError}
             />
           )}
           {tab === "Settings" && (
