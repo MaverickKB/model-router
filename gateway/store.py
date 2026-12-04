@@ -171,6 +171,26 @@ class Store:
               prompt_tokens INTEGER NOT NULL DEFAULT 0, completion_tokens INTEGER NOT NULL DEFAULT 0,
               estimated_tokens INTEGER NOT NULL DEFAULT 0, requests INTEGER NOT NULL DEFAULT 0,
               first_seen REAL NOT NULL, last_seen REAL NOT NULL);
+            -- Token totals per principal, caller source and served model.
+            -- Prices differ by model, and the console groups by caller, so a
+            -- charge estimate needs both dimensions on one row.
+            CREATE TABLE IF NOT EXISTS model_usage (
+              principal TEXT NOT NULL, source_key TEXT NOT NULL, model TEXT NOT NULL,
+              window_start REAL NOT NULL, window_seconds INTEGER NOT NULL,
+              prompt_tokens INTEGER NOT NULL DEFAULT 0, completion_tokens INTEGER NOT NULL DEFAULT 0,
+              estimated_tokens INTEGER NOT NULL DEFAULT 0, requests INTEGER NOT NULL DEFAULT 0,
+              PRIMARY KEY (principal, source_key, model, window_start, window_seconds));
+            CREATE INDEX IF NOT EXISTS model_usage_window ON model_usage(window_start);
+            CREATE INDEX IF NOT EXISTS model_usage_source ON model_usage(source_key);
+            -- Token totals per account API key, so the portal can show which
+            -- of a person's keys spent what.
+            CREATE TABLE IF NOT EXISTS key_usage (
+              account_id TEXT NOT NULL, key_id TEXT NOT NULL, window_start REAL NOT NULL,
+              window_seconds INTEGER NOT NULL,
+              prompt_tokens INTEGER NOT NULL DEFAULT 0, completion_tokens INTEGER NOT NULL DEFAULT 0,
+              estimated_tokens INTEGER NOT NULL DEFAULT 0, requests INTEGER NOT NULL DEFAULT 0,
+              PRIMARY KEY (account_id, key_id, window_start, window_seconds));
+            CREATE INDEX IF NOT EXISTS key_usage_window ON key_usage(window_start);
         """)
         self.db.execute(
             "INSERT OR IGNORE INTO installation VALUES (1, ?)",
@@ -1448,6 +1468,180 @@ class Store:
             "accounting_since": accounting_since,
             "callers": ordered,
         }
+
+    @staticmethod
+    def _add_usage_totals(left, right):
+        return {
+            "prompt_tokens": left["prompt_tokens"] + right["prompt_tokens"],
+            "completion_tokens": left["completion_tokens"] + right["completion_tokens"],
+            "estimated_tokens": left["estimated_tokens"] + right["estimated_tokens"],
+            "requests": left["requests"] + right["requests"],
+            "total_tokens": left["total_tokens"] + right["total_tokens"],
+        }
+
+    @staticmethod
+    def _range_starts(now: float) -> dict[str, float]:
+        day_start = window_start(now, REPORTING_WINDOW_SECONDS)
+        return {
+            "day": day_start,
+            "week": day_start - 6 * REPORTING_WINDOW_SECONDS,
+            "month": day_start - 29 * REPORTING_WINDOW_SECONDS,
+        }
+
+    @staticmethod
+    def _empty_ranges() -> dict[str, dict]:
+        return {
+            "day": Store._empty_usage_totals(),
+            "week": Store._empty_usage_totals(),
+            "month": Store._empty_usage_totals(),
+            "all_time": Store._empty_usage_totals(),
+        }
+
+    @staticmethod
+    def _fold_window(ranges: dict, window_start_value: float, totals: dict,
+                     starts: dict[str, float]) -> None:
+        # Every window is part of all time; it joins a shorter range only
+        # when its day falls inside that range.
+        ranges["all_time"] = Store._add_usage_totals(ranges["all_time"], totals)
+        for name in ("day", "week", "month"):
+            if window_start_value >= starts[name]:
+                ranges[name] = Store._add_usage_totals(ranges[name], totals)
+
+    def record_model_usage(
+        self,
+        principal: str,
+        source_key: str,
+        model: str,
+        window_start: float,
+        window_seconds: int,
+        prompt_tokens: int,
+        completion_tokens: int,
+        estimated_tokens: int,
+    ) -> None:
+        """Add one request's tokens to a principal/source/model window."""
+        with self.lock:
+            with self.db:
+                self.db.execute(
+                    "INSERT INTO model_usage VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)"
+                    " ON CONFLICT(principal, source_key, model, window_start, window_seconds)"
+                    " DO UPDATE SET"
+                    " prompt_tokens = prompt_tokens + excluded.prompt_tokens,"
+                    " completion_tokens = completion_tokens + excluded.completion_tokens,"
+                    " estimated_tokens = estimated_tokens + excluded.estimated_tokens,"
+                    " requests = requests + 1",
+                    (principal, source_key, model, window_start, window_seconds,
+                     prompt_tokens, completion_tokens, estimated_tokens),
+                )
+                self.db.execute(
+                    "DELETE FROM model_usage WHERE window_start + window_seconds < ?",
+                    (time.time() - USAGE_RETENTION_SECONDS,),
+                )
+
+    def record_key_usage(
+        self,
+        account_id: str,
+        key_id: str,
+        window_start: float,
+        window_seconds: int,
+        prompt_tokens: int,
+        completion_tokens: int,
+        estimated_tokens: int,
+    ) -> None:
+        """Add one request's tokens to an account API key's window."""
+        with self.lock:
+            with self.db:
+                self.db.execute(
+                    "INSERT INTO key_usage VALUES (?, ?, ?, ?, ?, ?, ?, 1)"
+                    " ON CONFLICT(account_id, key_id, window_start, window_seconds) DO UPDATE SET"
+                    " prompt_tokens = prompt_tokens + excluded.prompt_tokens,"
+                    " completion_tokens = completion_tokens + excluded.completion_tokens,"
+                    " estimated_tokens = estimated_tokens + excluded.estimated_tokens,"
+                    " requests = requests + 1",
+                    (account_id, key_id, window_start, window_seconds,
+                     prompt_tokens, completion_tokens, estimated_tokens),
+                )
+                self.db.execute(
+                    "DELETE FROM key_usage WHERE window_start + window_seconds < ?",
+                    (time.time() - USAGE_RETENTION_SECONDS,),
+                )
+
+    def principal_usage_ranges(self, principal: str, now: float | None = None) -> dict:
+        """Day, week, 30 days and all time totals for one principal."""
+        if now is None:
+            now = time.time()
+        starts = self._range_starts(now)
+        ranges = self._empty_ranges()
+        with self.lock:
+            rows = self.db.execute(
+                "SELECT window_start, prompt_tokens, completion_tokens,"
+                " estimated_tokens, requests FROM principal_usage WHERE principal=?",
+                (principal,),
+            ).fetchall()
+        for row in rows:
+            totals = self._usage_totals(row[1], row[2], row[3], row[4])
+            self._fold_window(ranges, row[0], totals, starts)
+        return ranges
+
+    def account_usage_ranges(self, account_id: str, now: float | None = None) -> dict:
+        return self.principal_usage_ranges("account:" + account_id, now)
+
+    def model_usage_ranges(self, now: float | None = None,
+                           principal: str = "",
+                           source_key: str = "") -> list[dict]:
+        """Per-model token totals, ordered by all-time spend."""
+        if now is None:
+            now = time.time()
+        starts = self._range_starts(now)
+        sql = (
+            "SELECT model, window_start, prompt_tokens, completion_tokens,"
+            " estimated_tokens, requests FROM model_usage WHERE window_start >= ?"
+        )
+        args: list = [starts["month"]]
+        if principal:
+            sql += " AND principal = ?"
+            args.append(principal)
+        if source_key:
+            sql += " AND source_key = ?"
+            args.append(source_key)
+        with self.lock:
+            rows = self.db.execute(sql, args).fetchall()
+        models: dict[str, dict] = {}
+        for row in rows:
+            entry = models.get(row[0])
+            if entry is None:
+                entry = models[row[0]] = {"model": row[0], **self._empty_ranges()}
+            totals = self._usage_totals(row[2], row[3], row[4], row[5])
+            self._fold_window(entry, row[1], totals, starts)
+        ordered = sorted(
+            models.values(),
+            key=lambda entry: (-entry["all_time"]["total_tokens"], entry["model"]),
+        )
+        return ordered
+
+    def key_usage_ranges(self, account_id: str, now: float | None = None) -> list[dict]:
+        """Per-key token totals for one account."""
+        if now is None:
+            now = time.time()
+        starts = self._range_starts(now)
+        with self.lock:
+            rows = self.db.execute(
+                "SELECT key_id, window_start, prompt_tokens, completion_tokens,"
+                " estimated_tokens, requests FROM key_usage"
+                " WHERE account_id=? AND window_start >= ?",
+                (account_id, starts["month"]),
+            ).fetchall()
+        keys: dict[str, dict] = {}
+        for row in rows:
+            entry = keys.get(row[0])
+            if entry is None:
+                entry = keys[row[0]] = {"key_id": row[0], **self._empty_ranges()}
+            totals = self._usage_totals(row[2], row[3], row[4], row[5])
+            self._fold_window(entry, row[1], totals, starts)
+        ordered = sorted(
+            keys.values(),
+            key=lambda entry: (-entry["all_time"]["total_tokens"], entry["key_id"]),
+        )
+        return ordered
 
     def backfill_caller_usage(self) -> None:
         """Seed the caller ledger from retained events once, before serving."""

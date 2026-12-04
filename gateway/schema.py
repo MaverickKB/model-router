@@ -356,6 +356,32 @@ class TokenBudget(Record):
     window_seconds: int = Field(ge=60, le=30 * 86400)
 
 
+class ModelPrice(Record):
+    """Operator-entered price for one served model, used only for reporting.
+
+    Prices never gate a request. They turn recorded token counts into an
+    estimated charge so a budget can be set from real numbers.
+    """
+
+    model_pattern: str = Field(min_length=1, max_length=200)
+    prompt_per_million: float = Field(ge=0)
+    completion_per_million: float = Field(ge=0)
+    currency: str = Field(default="USD", min_length=3, max_length=8)
+
+    @field_validator("model_pattern")
+    @classmethod
+    def nonempty(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Choose a model name or pattern")
+        return value
+
+    @field_validator("currency")
+    @classmethod
+    def upper(cls, value: str) -> str:
+        return value.strip().upper()
+
+
 class AccountLevel(NamedRecord):
     id: str = Field(default_factory=identifier)
     name: str = Field(min_length=1, max_length=100)
@@ -468,6 +494,8 @@ class Configuration(Record):
     discovery: Discovery = Field(default_factory=Discovery)
     accounts: AccountsSettings = Field(default_factory=AccountsSettings)
     account_levels: list[AccountLevel] = Field(default_factory=list)
+    # Reporting only. An empty list means tokens are shown without a charge.
+    pricing: list[ModelPrice] = Field(default_factory=list)
     updates: Updates = Field(default_factory=Updates)
 
     def validate_endpoint_changes(self, previous: Configuration) -> None:
@@ -479,6 +507,13 @@ class Configuration(Record):
                 changed.add(engine.base_url)
             for url in changed:
                 Engine.validate_connection_url(url)
+
+    @model_validator(mode="after")
+    def single_currency(self):
+        currencies = {price.currency for price in self.pricing}
+        if len(currencies) > 1:
+            raise ValueError("All prices must use one currency")
+        return self
 
     @model_validator(mode="after")
     def unique_records(self):

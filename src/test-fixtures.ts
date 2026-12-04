@@ -40,6 +40,7 @@ export function fixtureConfig(): Config {
       session_hours: 168,
     },
     account_levels: [],
+    pricing: [],
     updates: {
       check_enabled: true,
       repository: "MaverickKB/model-router",

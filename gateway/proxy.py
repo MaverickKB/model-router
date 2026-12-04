@@ -322,6 +322,8 @@ class Proxy:
             row = None
             principal_usage = None
             caller_usage_row = None
+            model_usage_row = None
+            key_usage_row = None
             # One reading of the meter feeds both ledgers: the account's window
             # and the principal's. Counting happens whether or not an account
             # admission ran, so an unmetered caller still appears in the report.
@@ -401,6 +403,29 @@ class Proxy:
                     REPORTING_WINDOW_SECONDS,
                     *usage.row(),
                 )
+                # The served model, not the requested route name, is what a
+                # price table can match. The last attempt names it; a refusal
+                # that never reached an engine never gets this far.
+                served_model = event["requested"]
+                if event["attempts"]:
+                    served_model = event["attempts"][-1].get("model") or served_model
+                model_usage_row = (
+                    principal["principal"],
+                    source_key,
+                    served_model,
+                    principal_window,
+                    REPORTING_WINDOW_SECONDS,
+                    *usage.row(),
+                )
+                key_id = getattr(request.state, "key_id", None)
+                if account_id and key_id:
+                    key_usage_row = (
+                        account_id,
+                        key_id,
+                        principal_window,
+                        REPORTING_WINDOW_SECONDS,
+                        *usage.row(),
+                    )
 
             def persist():
                 self.store.event(event)
@@ -410,6 +435,10 @@ class Proxy:
                     self.store.record_principal_usage(*principal_usage)
                 if caller_usage_row is not None:
                     self.store.record_caller_usage(*caller_usage_row)
+                if model_usage_row is not None:
+                    self.store.record_model_usage(*model_usage_row)
+                if key_usage_row is not None:
+                    self.store.record_key_usage(*key_usage_row)
 
             await asyncio.to_thread(persist)
 

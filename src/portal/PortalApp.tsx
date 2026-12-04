@@ -6,11 +6,12 @@ import { PortalDevices } from "./PortalDevices";
 import { PortalDisabled } from "./PortalDisabled";
 import { PortalKeys } from "./PortalKeys";
 import { PortalOverview } from "./PortalOverview";
+import { PortalUsage } from "./PortalUsage";
 import { hashToken, PortalSignIn } from "./PortalSignIn";
 import "./portal.css";
 import { usePortalState } from "./usePortalState";
 
-const TABS = ["Overview", "API keys", "Devices", "Account"] as const;
+const TABS = ["Overview", "Usage", "API keys", "Devices", "Account"] as const;
 type Tab = (typeof TABS)[number];
 
 export function PortalApp() {
@@ -92,6 +93,7 @@ export function PortalApp() {
           {tab === "Overview" && (
             <PortalOverview me={me} onKeys={() => setTab("API keys")} />
           )}
+          {tab === "Usage" && <PortalUsage onError={setError} />}
           {tab === "API keys" && (
             <PortalKeys me={me} onChange={reload} onError={setError} />
           )}
