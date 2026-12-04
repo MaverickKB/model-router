@@ -14,6 +14,7 @@ import pytest
 from gateway.app import create_app
 from gateway.accounts.limits import REPORTING_WINDOW_SECONDS, window_start
 from gateway.schema import (
+    AccountLevel,
     Client,
     Configuration,
     Engine,
@@ -23,7 +24,13 @@ from gateway.schema import (
     Selector,
 )
 from gateway.store import Store
-from gateway.usage_report import charge_for, model_charges, price_for
+from gateway.usage_report import (
+    caller_report,
+    charge_for,
+    friendly_login,
+    model_charges,
+    price_for,
+)
 
 USAGE = {"prompt_tokens": 11, "completion_tokens": 7, "total_tokens": 18}
 
@@ -210,7 +217,9 @@ async def test_operator_summary_returns_totals_models_and_charge(tmp_path):
     assert response.status_code == 200
     body = response.json()
     assert body["totals"]["day"]["total_tokens"] == USAGE["total_tokens"]
-    assert body["callers"][0]["source_key"] == "addr:192.0.2.10"
+    assert body["callers"][0]["name"] == "Unnamed caller"
+    assert body["callers"][0]["basis"] == "address"
+    assert body["callers"][0]["sources"] == ["addr:192.0.2.10"]
     assert body["callers"][0]["charge"]["day"] > 0
     assert body["models"][0]["model"] == "test-model"
     assert body["charge"]["day"] == pytest.approx(0.000025)
@@ -264,3 +273,112 @@ async def test_summary_is_operator_only(tmp_path):
     ) as http:
         response = await http.get("/api/usage/summary")
     assert response.status_code == 401
+
+
+def observe(store, address, name="Unidentified caller", login="", hostname="",
+            account_id=""):
+    now = time.time()
+    store.observe_caller({
+        "id": "id-" + address,
+        "source_key": "addr:" + address,
+        "source_address": address,
+        "source_label": address,
+        "source_label_source": "address",
+        "source_hostname": hostname,
+        "source_identity_quality": "address",
+        "name": name,
+        "source_login": login,
+        "account_id": account_id or None,
+        "first_seen": now,
+        "last_seen": now,
+        "request_count": 1,
+        "recent_source_addresses": [address],
+        "recent_source_ports": [],
+    })
+
+
+def test_friendly_login_only_names_a_person():
+    assert friendly_login("ken@example.com") == "ken"
+    assert friendly_login("tagged-devices") == ""
+    assert friendly_login("") == ""
+
+
+def test_two_addresses_named_the_same_are_one_caller_row(tmp_path):
+    store = Store(str(tmp_path))
+    now = time.time()
+    today = window_start(now, REPORTING_WINDOW_SECONDS)
+    for address, prompt in (("192.0.2.20", 10), ("192.0.2.21", 20)):
+        observe(store, address)
+        store.set_caller_source_name("addr:" + address, "MacBook")
+        store.record_caller_usage(
+            "addr:" + address, "MacBook", "", today,
+            REPORTING_WINDOW_SECONDS, prompt, 1, 0,
+        )
+    report = caller_report(store, Configuration(), now)
+    assert len(report["callers"]) == 1
+    row = report["callers"][0]
+    assert row["name"] == "MacBook"
+    assert row["basis"] == "named"
+    assert sorted(row["sources"]) == ["addr:192.0.2.20", "addr:192.0.2.21"]
+    assert sorted(row["addresses"]) == ["192.0.2.20", "192.0.2.21"]
+    assert row["all_time"]["total_tokens"] == 32
+
+
+def test_a_tailnet_login_groups_that_persons_devices(tmp_path):
+    store = Store(str(tmp_path))
+    now = time.time()
+    today = window_start(now, REPORTING_WINDOW_SECONDS)
+    for address in ("100.101.1.1", "100.101.1.2"):
+        observe(store, address, login="ken@example.com")
+        store.record_caller_usage(
+            "addr:" + address, address, "ken@example.com", today,
+            REPORTING_WINDOW_SECONDS, 10, 1, 0,
+        )
+    report = caller_report(store, Configuration(), now)
+    assert len(report["callers"]) == 1
+    row = report["callers"][0]
+    assert row["name"] == "ken"
+    assert row["basis"] == "login"
+    assert row["logins"] == ["ken@example.com"]
+
+
+def test_an_account_key_groups_under_the_account_name(tmp_path):
+    store = Store(str(tmp_path))
+    level = AccountLevel(name="Jarvis")
+    store.save(Configuration(account_levels=[level]))
+    now = time.time()
+    today = window_start(now, REPORTING_WINDOW_SECONDS)
+    account = store.create_account("jarvis", "Jarvis", level.id)
+    observe(store, "127.0.0.1", name="Jarvis · jarvis-local",
+            account_id=account["id"])
+    store.record_caller_usage(
+        "addr:127.0.0.1", "Jarvis · jarvis-local", "", today,
+        REPORTING_WINDOW_SECONDS, 10, 1, 0,
+    )
+    store.record_principal_usage(
+        "account:" + account["id"], "account", "Jarvis · jarvis-local", "",
+        today, REPORTING_WINDOW_SECONDS, 10, 1, 0,
+    )
+    report = caller_report(store, Configuration(), now)
+    assert len(report["callers"]) == 1
+    row = report["callers"][0]
+    assert row["name"] == "Jarvis"
+    assert row["basis"] == "account"
+    assert row["id"] == "name:jarvis"
+    assert row["account_ranges"]["day"]["total_tokens"] == 11
+
+
+def test_unnamed_sources_stay_separate_rows(tmp_path):
+    store = Store(str(tmp_path))
+    now = time.time()
+    today = window_start(now, REPORTING_WINDOW_SECONDS)
+    for address in ("192.0.2.30", "192.0.2.31"):
+        observe(store, address)
+        store.record_caller_usage(
+            "addr:" + address, address, "", today,
+            REPORTING_WINDOW_SECONDS, 10, 1, 0,
+        )
+    report = caller_report(store, Configuration(), now)
+    assert len(report["callers"]) == 2
+    assert {row["name"] for row in report["callers"]} == {"Unnamed caller"}
+    assert all(row["basis"] == "address" for row in report["callers"])
