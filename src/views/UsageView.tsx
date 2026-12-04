@@ -97,8 +97,10 @@ function CallerTable({ callers }: { callers: CallerUsageDetail[] }) {
     <section aria-labelledby="usage-callers-heading">
       <h2 id="usage-callers-heading">Callers</h2>
       <p className="hint">
-        One row per caller source the router has observed. A shared, unkeyed
-        caller appears under its source address or origin.
+        One row per caller identity, not per address. An account is one row, a
+        named machine is one row even when it appears from several addresses,
+        and a tailnet login groups one person's unnamed devices. Name a caller
+        in the Callers tab to give it a row here.
       </p>
       {callers.length ? (
         <table className="usage-table">
@@ -115,11 +117,22 @@ function CallerTable({ callers }: { callers: CallerUsageDetail[] }) {
           </thead>
           <tbody>
             {callers.map((caller) => (
-              <tr key={caller.source_key}>
+              <tr key={caller.id}>
                 <td>
-                  <strong>{caller.label || caller.source_key}</strong>
-                  <small>{caller.source_key}</small>
-                  {caller.login && <small>{caller.login}</small>}
+                  <strong>{caller.name}</strong>
+                  <small>{basisLabel(caller.basis)}</small>
+                  {caller.addresses.length > 0 && (
+                    <small>{caller.addresses.join(", ")}</small>
+                  )}
+                  {caller.logins.length > 0 && (
+                    <small>{caller.logins.join(", ")}</small>
+                  )}
+                  {caller.account_ranges && (
+                    <small>
+                      Through its keys and devices:{" "}
+                      {tokenLabel(caller.account_ranges.day.total_tokens)} today
+                    </small>
+                  )}
                 </td>
                 <td>{tokenLabel(caller.day.total_tokens)}</td>
                 <td>{tokenLabel(caller.week.total_tokens)}</td>
@@ -345,6 +358,14 @@ export function money(value: number, currency: string): string {
 
 function chargeLabel(charge: UsageCharge): string {
   return money(charge.all_time, charge.currency);
+}
+
+function basisLabel(basis: CallerUsageDetail["basis"]): string {
+  if (basis === "account") return "User account";
+  if (basis === "named") return "Named by operator";
+  if (basis === "hostname") return "Reported hostname";
+  if (basis === "login") return "Tailnet login";
+  return "Unnamed source";
 }
 
 function windowUsedLabel(account: AccountSummary): string {

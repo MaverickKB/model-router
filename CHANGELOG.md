@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The Usage caller table is grouped by identity, not by address: an account is one row, an operator-named machine is one row even from several addresses, a reported hostname or tailnet login names the rest, and only unnamed sources keep their own row with the address as secondary detail. An account row also shows what was spent through its keys and registered devices.
 - Usage is a first-class element for every caller. A new Usage tab shows totals for today, 7 days, 30 days and all time, a per-caller table, a per-model table and account rows. `GET /api/v1/usage/summary` serves the same report to an operator, and `GET /api/v1/usage/me` lets any caller read its own numbers by account session, account key, client key, origin or source address. Counting is unchanged and still never gates a request.
 - Every request now records the served model, so a price table can match what actually ran: new `model_usage` and `key_usage` ledgers, `Settings › Billing` prices per million prompt and completion tokens, and an estimated charge per caller, per model and per account. Estimated tokens are priced at the completion rate and reported separately. A model without a price is counted as unpriced, never dropped.
 - The client portal gains a Usage tab and `GET /api/v1/portal/usage`: the signed-in account's own history, per-key split, per-model split, current window and estimated charge. The admin account detail gains the same history.

@@ -482,8 +482,18 @@ export interface ModelUsageEntry extends UsageRanges {
   model: string;
 }
 
-export interface CallerUsageDetail extends CallerUsageEntry {
-  account_id?: string;
+export interface CallerUsageDetail {
+  id: string;
+  name: string;
+  basis: "account" | "named" | "hostname" | "login" | "address";
+  sources: string[];
+  addresses: string[];
+  logins: string[];
+  day: CallerUsageTotals;
+  week: CallerUsageTotals;
+  month: CallerUsageTotals;
+  all_time: CallerUsageTotals;
+  account_ranges: UsageRanges | null;
   models: ModelUsageEntry[];
   charge: UsageCharge;
 }

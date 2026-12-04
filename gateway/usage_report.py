@@ -90,21 +90,181 @@ def add_ranges(left: dict, right: dict) -> dict:
     }
 
 
-def caller_models(store: Store, now: float, source_key: str) -> list[dict]:
-    return store.model_usage_ranges(now, source_key=source_key)
+def friendly_login(login: str) -> str:
+    """A readable person name from a tailnet login, or '' when it is not one."""
+    if "@" not in login:
+        return ""
+    return login.split("@", 1)[0].strip()
+
+
+BASIS_RANK = {"account": 0, "named": 1, "hostname": 2, "login": 3, "address": 4}
+
+
+def caller_identities(store: Store) -> dict:
+    """Map each caller source to a human identity, not an address.
+
+    Priority: account name, operator-assigned source name, observed hostname,
+    a tailnet login that looks like a person, then an unnamed source kept
+    separate by its address. One source can appear in several caller records
+    (keyed and unkeyed); the strongest identity wins.
+    """
+    operator_names = store.caller_source_names()
+    account_names = {account["id"]: account["name"] for account in store.accounts()}
+    identities = {}
+    for caller in store.callers():
+        source_key = caller.get("source_key")
+        if not source_key:
+            continue
+        account_id = caller.get("account_id") or ""
+        account_name = account_names.get(account_id, "")
+        operator_name = operator_names.get(source_key, "")
+        hostname = caller.get("source_hostname") or caller.get("reported_name") or ""
+        login = caller.get("source_login") or ""
+        person = friendly_login(login)
+        if account_name:
+            name = account_name
+            basis = "account"
+        elif operator_name:
+            name = operator_name
+            basis = "named"
+        elif hostname:
+            name = hostname
+            basis = "hostname"
+        elif person:
+            name = person
+            basis = "login"
+        else:
+            name = "Unnamed caller"
+            basis = "address"
+        if basis == "address":
+            group = "source:" + source_key
+        else:
+            group = "name:" + name.casefold()
+        candidate = {
+            "group": group,
+            "name": name,
+            "basis": basis,
+            "account_id": account_id if basis == "account" else "",
+            "address": caller.get("source_address", ""),
+            "login": login,
+        }
+        previous = identities.get(source_key)
+        if previous is None or BASIS_RANK[basis] < BASIS_RANK[previous["basis"]]:
+            identities[source_key] = candidate
+    return identities
+
+
+def fallback_identity(entry: dict) -> dict:
+    """A usage row whose caller record has aged out keeps its own row."""
+    login = entry.get("login") or ""
+    person = friendly_login(login)
+    if person:
+        return {
+            "group": "login:" + login.casefold(),
+            "name": person,
+            "basis": "login",
+            "address": "",
+            "login": login,
+        }
+    return {
+        "group": "source:" + entry["source_key"],
+        "name": "Unnamed caller",
+        "basis": "address",
+        "address": entry["source_key"].removeprefix("addr:"),
+        "login": login,
+    }
+
+
+def merge_models(target: dict, entries: list[dict]) -> None:
+    """Fold per-source model rows into one model table for the group."""
+    for entry in entries:
+        merged = target.get(entry["model"])
+        if merged is None:
+            merged = target[entry["model"]] = {
+                "model": entry["model"],
+                **Store._empty_ranges(),
+            }
+        for name in RANGE_NAMES:
+            merged[name] = Store._add_usage_totals(merged[name], entry[name])
 
 
 def caller_report(store: Store, config: Configuration, now: float) -> dict:
-    """Every caller source with token ranges, its model split and charge."""
+    """Every caller identity with token ranges, its model split and charge.
+
+    Rows are consolidated by identity so one person or one named machine is a
+    single line even when it appears from several addresses.
+    """
     usage = store.caller_usage_ranges(now)
+    identities = caller_identities(store)
     overall = {name: Store._empty_usage_totals() for name in RANGE_NAMES}
-    callers = []
+    groups = {}
     for entry in usage["callers"]:
-        models = caller_models(store, now, entry["source_key"])
-        charge = model_charges(config, models)
-        callers.append({**entry, "models": models, "charge": charge})
+        identity = identities.get(entry["source_key"]) or fallback_identity(entry)
+        group = groups.get(identity["group"])
+        if group is None:
+            group = groups[identity["group"]] = {
+                "id": identity["group"],
+                "name": identity["name"],
+                "basis": identity["basis"],
+                "account_id": identity["account_id"],
+                "sources": [],
+                "addresses": [],
+                "logins": [],
+                "ranges": {name: Store._empty_usage_totals() for name in RANGE_NAMES},
+                "models": {},
+            }
+        elif BASIS_RANK[identity["basis"]] < BASIS_RANK[group["basis"]]:
+            # Same display name from a stronger source: prefer the account
+            # label over a hostname for the row.
+            group["name"] = identity["name"]
+            group["basis"] = identity["basis"]
+            group["account_id"] = identity["account_id"]
+        group["sources"].append(entry["source_key"])
+        if identity["address"] and identity["address"] not in group["addresses"]:
+            group["addresses"].append(identity["address"])
+        if identity["login"] and identity["login"] not in group["logins"]:
+            group["logins"].append(identity["login"])
+        for name in RANGE_NAMES:
+            group["ranges"][name] = Store._add_usage_totals(
+                group["ranges"][name], entry[name]
+            )
+        merge_models(
+            group["models"], store.model_usage_ranges(now, source_key=entry["source_key"])
+        )
         for name in RANGE_NAMES:
             overall[name] = Store._add_usage_totals(overall[name], entry[name])
+
+    callers = []
+    for group in groups.values():
+        models = sorted(
+            group["models"].values(),
+            key=lambda entry: (-entry["all_time"]["total_tokens"], entry["model"]),
+        )
+        callers.append({
+            "id": group["id"],
+            "name": group["name"],
+            "basis": group["basis"],
+            "sources": group["sources"],
+            "addresses": group["addresses"],
+            "logins": group["logins"],
+            "day": group["ranges"]["day"],
+            "week": group["ranges"]["week"],
+            "month": group["ranges"]["month"],
+            "all_time": group["ranges"]["all_time"],
+            # An account row also names what was spent through its keys and
+            # registered devices, so the portal total is visible beside the
+            # host total instead of looking like a contradiction.
+            "account_ranges": (
+                store.account_usage_ranges(group["account_id"], now)
+                if group["account_id"]
+                else None
+            ),
+            "models": models,
+            "charge": model_charges(config, models),
+        })
+    callers.sort(
+        key=lambda entry: (-entry["all_time"]["total_tokens"], entry["name"])
+    )
     total_models = store.model_usage_ranges(now)
     return {
         "generated_at": now,
