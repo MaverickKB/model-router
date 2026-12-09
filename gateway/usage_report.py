@@ -100,6 +100,29 @@ def friendly_login(login: str) -> str:
 BASIS_RANK = {"account": 0, "named": 1, "hostname": 2, "login": 3, "address": 4}
 
 
+def identity_record(
+    group: str,
+    name: str,
+    basis: str,
+    address: str,
+    login: str,
+    account_id: str = "",
+) -> dict:
+    """One identity row with every field filled in.
+
+    Both identity producers call this, so the report reader never has to guess
+    which keys a row carries.
+    """
+    return {
+        "group": group,
+        "name": name,
+        "basis": basis,
+        "account_id": account_id,
+        "address": address,
+        "login": login,
+    }
+
+
 def caller_identities(store: Store) -> dict:
     """Map each caller source to a human identity, not an address.
 
@@ -140,14 +163,14 @@ def caller_identities(store: Store) -> dict:
             group = "source:" + source_key
         else:
             group = "name:" + name.casefold()
-        candidate = {
-            "group": group,
-            "name": name,
-            "basis": basis,
-            "account_id": account_id if basis == "account" else "",
-            "address": caller.get("source_address", ""),
-            "login": login,
-        }
+        candidate = identity_record(
+            group=group,
+            name=name,
+            basis=basis,
+            address=caller.get("source_address", ""),
+            login=login,
+            account_id=account_id if basis == "account" else "",
+        )
         previous = identities.get(source_key)
         if previous is None or BASIS_RANK[basis] < BASIS_RANK[previous["basis"]]:
             identities[source_key] = candidate
@@ -159,20 +182,20 @@ def fallback_identity(entry: dict) -> dict:
     login = entry.get("login") or ""
     person = friendly_login(login)
     if person:
-        return {
-            "group": "login:" + login.casefold(),
-            "name": person,
-            "basis": "login",
-            "address": "",
-            "login": login,
-        }
-    return {
-        "group": "source:" + entry["source_key"],
-        "name": "Unnamed caller",
-        "basis": "address",
-        "address": entry["source_key"].removeprefix("addr:"),
-        "login": login,
-    }
+        return identity_record(
+            group="login:" + login.casefold(),
+            name=person,
+            basis="login",
+            address="",
+            login=login,
+        )
+    return identity_record(
+        group="source:" + entry["source_key"],
+        name="Unnamed caller",
+        basis="address",
+        address=entry["source_key"].removeprefix("addr:"),
+        login=login,
+    )
 
 
 def merge_models(target: dict, entries: list[dict]) -> None:
@@ -206,7 +229,9 @@ def caller_report(store: Store, config: Configuration, now: float) -> dict:
                 "id": identity["group"],
                 "name": identity["name"],
                 "basis": identity["basis"],
-                "account_id": identity["account_id"],
+                # A reporting read must survive one incomplete identity row;
+                # an absent account simply means the row has no account totals.
+                "account_id": identity.get("account_id") or "",
                 "sources": [],
                 "addresses": [],
                 "logins": [],
@@ -218,7 +243,7 @@ def caller_report(store: Store, config: Configuration, now: float) -> dict:
             # label over a hostname for the row.
             group["name"] = identity["name"]
             group["basis"] = identity["basis"]
-            group["account_id"] = identity["account_id"]
+            group["account_id"] = identity.get("account_id") or ""
         group["sources"].append(entry["source_key"])
         if identity["address"] and identity["address"] not in group["addresses"]:
             group["addresses"].append(identity["address"])

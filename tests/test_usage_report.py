@@ -382,3 +382,39 @@ def test_unnamed_sources_stay_separate_rows(tmp_path):
     assert len(report["callers"]) == 2
     assert {row["name"] for row in report["callers"]} == {"Unnamed caller"}
     assert all(row["basis"] == "address" for row in report["callers"])
+
+
+def test_a_usage_row_whose_caller_record_aged_out_still_reports(tmp_path):
+    """Usage outlives its caller record; the row must keep reporting."""
+    store = Store(str(tmp_path))
+    now = time.time()
+    today = window_start(now, REPORTING_WINDOW_SECONDS)
+    # No observe() call: the caller record has aged out, so the report has to
+    # fall back to the usage row's own source.
+    store.record_caller_usage(
+        "addr:192.0.2.40", "192.0.2.40", "", today,
+        REPORTING_WINDOW_SECONDS, 10, 1, 0,
+    )
+    report = caller_report(store, Configuration(), now)
+    assert len(report["callers"]) == 1
+    row = report["callers"][0]
+    assert row["id"] == "source:addr:192.0.2.40"
+    assert row["basis"] == "address"
+    assert row["account_ranges"] is None
+    assert row["all_time"]["total_tokens"] == 11
+
+
+def test_a_fallback_row_with_a_person_login_groups_by_login(tmp_path):
+    store = Store(str(tmp_path))
+    now = time.time()
+    today = window_start(now, REPORTING_WINDOW_SECONDS)
+    store.record_caller_usage(
+        "addr:192.0.2.41", "192.0.2.41", "ken@example.com", today,
+        REPORTING_WINDOW_SECONDS, 10, 1, 0,
+    )
+    report = caller_report(store, Configuration(), now)
+    assert len(report["callers"]) == 1
+    row = report["callers"][0]
+    assert row["id"] == "login:ken@example.com"
+    assert row["basis"] == "login"
+    assert row["account_ranges"] is None
