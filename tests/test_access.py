@@ -169,8 +169,15 @@ async def test_task_load_skill_capacity_and_input_requirements(tmp_path):
     )
 
 
+@pytest.mark.parametrize(
+    ("name", "folder"),
+    [
+        ("desktop-windows.zip", ""),
+        ("router-desktop-windows-x64.zip", "Router Desktop-win32-x64/"),
+    ],
+)
 async def test_desktop_packages_require_session_and_known_filename(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, name, folder
 ):
     setup = await portal_build(tmp_path)
     path = "/api/v1/portal/downloads"
@@ -183,8 +190,6 @@ async def test_desktop_packages_require_session_and_known_filename(
         assert (await browser.get(path)).json()["files"] == []
         directory = setup.store.directory / "downloads"
         directory.mkdir()
-        name = "router-desktop-windows-x64.zip"
-        folder = "Router Desktop-win32-x64/"
         with zipfile.ZipFile(directory / name, "w") as archive:
             archive.writestr(folder + "app.exe", b"example")
         (directory / "other.zip").write_bytes(b"hidden")

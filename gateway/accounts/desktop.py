@@ -24,6 +24,7 @@ from .portal import COOKIE
 from .principal import derive_principal, level_for
 
 PACKAGES = {
+    "desktop-windows.zip": "Windows · x64 and ARM64",
     "router-desktop-mac-arm64.zip": "macOS · Apple silicon",
     "router-desktop-windows-x64.zip": "Windows · x64",
 }
@@ -84,7 +85,7 @@ def prepare_archive(path, setup):
             shutil.copyfileobj(source, archive, length=1024 * 1024)
         with zipfile.ZipFile(archive, "a") as output:
             target = "router-setup.json"
-            if "windows" in path.name:
+            if path.name == "router-desktop-windows-x64.zip":
                 target = "Router Desktop-win32-x64/" + target
             if target in output.namelist():
                 raise ValueError("Installed package already contains setup data")

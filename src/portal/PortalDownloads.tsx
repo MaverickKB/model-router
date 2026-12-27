@@ -132,9 +132,10 @@ export function PortalDownloads({
             the same platform.
           </p>
           <p>
-            Extract the whole archive and open Router Desktop. If prompted,
-            choose <code>router-setup.json</code> from the same folder. Check
-            the server address and select <strong>Connect</strong>.
+            Extract the whole archive. On Windows, run the included installer or
+            open the app. On Mac, open the app. If prompted, choose{" "}
+            <code>router-setup.json</code> from the same folder. Check the
+            server address and select <strong>Connect</strong>.
           </p>
           <p className="hint">
             Preview builds. The Mac app is signed locally and Windows has no
