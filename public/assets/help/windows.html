@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Install the Windows app · Model Router Help</title>
+    <link rel="stylesheet" href="help.css" />
+    <script defer src="help.js"></script>
+  </head>
+  <body id="top">
+    <header>
+      <span>Model Router <b>/</b> Help</span
+      ><a href="portal.html">Portal help ↗</a>
+    </header>
+    <div class="layout">
+      <aside hidden>
+        <label for="find">Search this guide</label>
+        <input
+          id="find"
+          type="search"
+          placeholder="Find a topic…"
+          autocomplete="off"
+        />
+        <nav aria-label="Topics"></nav>
+      </aside>
+      <main>
+        <small>Windows guide</small>
+        <h1>Install the Windows app</h1>
+        <p class="intro">
+          Use a fresh personal download on the computer where you plan to use
+          the app.
+        </p>
+
+        <p id="results" role="status"></p>
+        <section id="download">
+          <h2>Download your setup</h2>
+          <ol>
+            <li>
+              Open your invitation and choose a password, or sign in to your
+              existing account. Check your name on Overview.
+            </li>
+            <li>
+              In <strong>Downloads</strong>, select a ready chat route. Under
+              <strong>Desktop app</strong>, choose the Windows package for your
+              computer. The combined x64 and ARM64 installer selects the
+              architecture automatically.
+            </li>
+            <li>
+              Keep the ZIP private. Stay signed in and connect within 30
+              minutes. Signing out or downloading a replacement for Windows
+              cancels the older setup code.
+            </li>
+          </ol>
+        </section>
+        <section id="install">
+          <h2>Extract and install</h2>
+          <ol>
+            <li>
+              In File Explorer, right-click the ZIP, choose
+              <strong>Extract All</strong> and open the new folder. Keep
+              <code>router-setup.json</code> beside the installer.
+            </li>
+            <li>
+              Close any running copy. Start the installer from the extracted
+              folder. If you received a portable build, open the app in the
+              extracted folder instead. If Windows blocks the file or you have
+              doubts about its publisher, check with the administrator.
+            </li>
+            <li>
+              Follow the wizard, select your preferred shortcuts and choose
+              <strong>Finish</strong>. Open the installed app from Start.
+            </li>
+          </ol>
+        </section>
+        <section id="connect">
+          <h2>Check the connection</h2>
+          <p>
+            If asked, select <code>router-setup.json</code>. Check the server
+            address with your administrator before choosing
+            <strong>Connect</strong>. Use HTTPS outside a trusted private
+            network. The app exchanges the setup code for its own revocable key.
+          </p>
+          <p>
+            Send a short question, wait for a reply and open
+            <strong>Usage</strong> in the portal. Confirm a request appeared
+            under your account. Remove the downloaded ZIP and extracted setup
+            files after successful installation. Keep the app folder if you use
+            a portable build.
+          </p>
+        </section>
+        <section id="reconnect">
+          <h2>Restore access</h2>
+          <p>
+            If setup expired, sign in and download again. Extract the new ZIP
+            into a fresh folder and select its setup file. If a device key was
+            revoked, use a fresh setup or create a replacement under
+            <strong>API keys</strong>. For manual setup use the desktop address
+            in Downloads if shown, or confirm the original address with your
+            administrator. Choose the same account to reopen your local
+            workspace.
+          </p>
+        </section>
+        <footer><a href="#top">Back to top ↑</a></footer>
+      </main>
+    </div>
+  </body>
+</html>

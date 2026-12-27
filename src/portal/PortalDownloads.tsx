@@ -1,3 +1,4 @@
+import { HelpLink } from "../HelpLink";
 import { Download, KeyRound, MonitorDown } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../api";
@@ -133,6 +134,9 @@ export function PortalDownloads({
       {packages && packages.length > 0 && (
         <div className="permission-group">
           <h2>Desktop app</h2>
+          {packages.some((file) => file.label.startsWith("Windows")) && (
+            <HelpLink guide="windows">Windows installation guide</HelpLink>
+          )}
           <p className="hint">
             Keep your download private. Its one-time setup code expires in 30
             minutes, when you sign out, or when you download another copy for

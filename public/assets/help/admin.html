@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Router help · Model Router Help</title>
+    <link rel="stylesheet" href="help.css" />
+    <script defer src="help.js"></script>
+  </head>
+  <body id="top">
+    <header>
+      <span>Model Router <b>/</b> Help</span><a href="/">Open console ↗</a>
+    </header>
+    <div class="layout">
+      <aside hidden>
+        <label for="find">Search this guide</label>
+        <input
+          id="find"
+          type="search"
+          placeholder="Find a topic…"
+          autocomplete="off"
+        />
+        <nav aria-label="Topics"></nav>
+      </aside>
+      <main>
+        <small>Administrator guide</small>
+        <h1>Router help</h1>
+        <p class="intro">
+          Connect a model server, give people access and confirm their requests
+          reach the right destination.
+        </p>
+
+        <p id="results" role="status"></p>
+        <section id="start">
+          <h2>Connect the first engine</h2>
+          <p>
+            An <strong>engine</strong> serves models. A
+            <strong>route</strong> gives callers a stable name. A
+            <strong>caller</strong> is an app or device sending requests. Its
+            permission policy controls what it can use.
+          </p>
+          <ol>
+            <li>
+              In <strong>Overview → Connect engine</strong>, name the server and
+              enter the provider’s base URL. OpenAI-compatible addresses usually
+              end in <code>/v1</code>. Verify the model list and save.
+            </li>
+            <li>
+              Open <strong>Routes → Details</strong>. Confirm
+              <code>auto</code> has a ready destination. Use
+              <strong>Add route</strong> for a separate service.
+            </li>
+            <li>
+              Choose <strong>Connect a caller</strong>, give the app a name and
+              grant one route. Save the issued key securely. Enter the displayed
+              base URL, route as model name and key in the app.
+            </li>
+            <li>
+              Send a message from that app. Match its time and caller in
+              <strong>Traffic</strong> and verify a real reply. A policy test
+              exercises the selection and may use tokens. It skips the app’s own
+              credentials.
+            </li>
+          </ol>
+        </section>
+        <section id="access">
+          <h2>Protect access</h2>
+          <p>
+            Before sharing the service, configure
+            <strong>Settings → Access → Operator sign-in</strong>. Keep the
+            operator key private. Protect the admin console and management APIs
+            on a private network. Use HTTPS for remote users. Give customers the
+            portal address ending in <code>/portal</code>.
+          </p>
+          <p>
+            Review the default policy for requests without a key. Record
+            existing callers before restricting a shared route to private
+            networks. Test from permitted and outside networks, including
+            requests without a key. Check direct model access separately.
+            <strong>Network</strong> shows observed devices. Manage permissions
+            under <strong>Callers</strong>.
+          </p>
+        </section>
+        <section id="accounts">
+          <h2>Invite a user</h2>
+          <ol>
+            <li>
+              In <strong>Settings → Accounts</strong>, enable
+              <strong>User accounts</strong>. Choose <strong>Add level</strong>,
+              allow the intended routes and set limits. Use
+              <strong>Save account settings</strong>.
+            </li>
+            <li>
+              Choose <strong>Invite user</strong>. Enter the username, optional
+              name and email, and select the level. Choose
+              <strong>Create invitation</strong>.
+            </li>
+            <li>
+              Send the link privately with <strong>Copy link</strong>,
+              <strong>Show QR code</strong> or <strong>Share</strong> where
+              available. Check the host is reachable from the recipient’s
+              device. The recipient sets their own password.
+            </li>
+            <li>
+              Ask them to verify their level in Overview and send a short
+              message. Confirm the matching usage. Share the
+              <a href="portal.html">portal guide</a> or
+              <a href="windows.html">Windows installation guide</a> without
+              forwarding any setup secrets.
+            </li>
+          </ol>
+          <h3>Optional email delivery</h3>
+          <p>
+            In <strong>Settings → Accounts → Email delivery (SMTP)</strong>,
+            enter the external HTTPS address without <code>/portal</code>,
+            sender, server, port and authentication details. Save email settings
+            and send a test email to an address you control. Once received,
+            enable automatic delivery and save. If delivery fails, share the
+            same link privately.
+          </p>
+        </section>
+        <section id="reset">
+          <h2>Reset a password or authenticator</h2>
+          <p>
+            Verify the person’s identity first. In
+            <strong>Settings → Accounts</strong>, open their account. For a
+            pending invitation use <strong>Issue activation link</strong>. For
+            an active user choose
+            <strong>Password reset → Issue password-reset link</strong>. Issuing
+            a reset link signs them out. API keys and two-step verification stay
+            in place.
+          </p>
+          <p>
+            If they lost both the authenticator and recovery code, open
+            <strong>Lost authenticator and recovery code</strong> and issue the
+            15-minute recovery link. Share it privately and have them enroll
+            again. Revoke any compromised device keys separately.
+          </p>
+        </section>
+        <section id="plans">
+          <h2>Set budgets and billing</h2>
+          <p>
+            Use a standard level for optional limits, VIP for unmetered access
+            within assigned routes, or a paid level for users who need a plan.
+            Assign the owner before closing a private level to new members. For
+            automation, use a separate <strong>Service</strong> caller per
+            client to track usage without a portal login.
+          </p>
+          <p>
+            In <strong>Settings → Billing</strong>, choose metered API use,
+            prepaid credit or a subscription. Check the unit, rates, included
+            allowance and renewal period. Fund prepaid accounts or activate the
+            paid period before testing. For online checkout configure the
+            selected payment provider and verify a test purchase and the
+            resulting balance before taking live payments.
+          </p>
+          <p>
+            Compare <strong>Usage</strong> estimates with the billing ledger for
+            actual debits. For billed external models, check the provider
+            agreement for resale rights. Configure a static API key and approve
+            each permitted model with its agreement reference, including
+            backups.
+          </p>
+        </section>
+        <section id="routing">
+          <h2>Route tasks and balance load</h2>
+          <p>
+            Set each engine’s supported operations. In the route editor choose
+            primary and backup models and
+            <strong>Match the task and balance load</strong> where appropriate.
+            Reading images needs vision. Creating images needs image generation.
+            Select speech and transcription separately. Grant the route to the
+            appropriate level and test each operation with the caller’s
+            credentials.
+          </p>
+          <p>
+            Enable <strong>Show only the route name</strong> in the route editor
+            when you want clients to see a stable name while the underlying
+            model changes. Verify the returned model field from a client.
+          </p>
+        </section>
+        <section id="traffic">
+          <h2>Diagnose a failed request</h2>
+          <ul>
+            <li>
+              <strong>Denied.</strong> Find the attempt in
+              <strong>Traffic → Denied</strong>. Check the matched identity,
+              policy, network, key and requested route before expanding access.
+            </li>
+            <li>
+              <strong>Waiting or recovering.</strong> Open the request and
+              compare its destination with Overview. Check engine availability,
+              paused admission and capacity. A connected request can wait while
+              a server recovers. Multiple requests can come from one
+              conversation.
+            </li>
+            <li>
+              <strong>Downloads missing.</strong> Verify the user has a ready
+              text route and the operator has installed a compatible platform
+              package. A fresh download replaces a pending setup code for that
+              platform.
+            </li>
+          </ul>
+        </section>
+        <section id="maintenance">
+          <h2>Maintain service during updates</h2>
+          <p>
+            For engine maintenance use
+            <strong>Overview → Manage → Pause new requests</strong>. Confirm
+            another destination can serve new work and wait for existing work to
+            finish. When ready select <strong>Resume new requests</strong> and
+            test the route.
+          </p>
+          <p>
+            For router updates keep the previous build available. On a supported
+            installation, use
+            <strong>Settings → Updates → Reload router</strong> after installing
+            the new code. Pending means the change is waiting for a safe
+            handoff. Verify current callers finish and a new request succeeds
+            after the change.
+          </p>
+        </section>
+        <footer><a href="#top">Back to top ↑</a></footer>
+      </main>
+    </div>
+  </body>
+</html>

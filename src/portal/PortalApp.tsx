@@ -1,3 +1,4 @@
+import { HelpLink } from "../HelpLink";
 import { Network, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import "../styles.css";
@@ -52,6 +53,7 @@ export function PortalApp() {
     <div className="unlock">
       <Network size={32} />
       <h1>Model Router · Portal</h1>
+      <HelpLink guide="portal" />
       <p>{error || "Connecting to your router…"}</p>
     </div>
   );
@@ -90,6 +92,7 @@ export function PortalApp() {
           <span className="status-dot available" />
           {me.account.name || me.account.username}
         </span>
+        <HelpLink guide="portal" />
       </header>
       <nav className="topbar paper" aria-label="Portal navigation">
         <div className="tabs">

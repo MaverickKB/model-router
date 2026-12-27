@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Portal help · Model Router Help</title>
+    <link rel="stylesheet" href="help.css" />
+    <script defer src="help.js"></script>
+  </head>
+  <body id="top">
+    <header>
+      <span>Model Router <b>/</b> Help</span><a href="/portal">Open portal ↗</a>
+    </header>
+    <div class="layout">
+      <aside hidden>
+        <label for="find">Search this guide</label>
+        <input
+          id="find"
+          type="search"
+          placeholder="Find a topic…"
+          autocomplete="off"
+        />
+        <nav aria-label="Topics"></nav>
+      </aside>
+      <main>
+        <small>Account guide</small>
+        <h1>Portal help</h1>
+        <p class="intro">
+          Start a conversation, connect another device or recover access. Keep
+          your original tab open while you follow these steps.
+        </p>
+        <a href="windows.html">Installing on Windows? Start here →</a>
+        <p id="results" role="status"></p>
+        <section id="invite">
+          <h2>Use an invitation</h2>
+          <ol>
+            <li>
+              Open the private link or scan the QR code your administrator sent.
+              Check the address before entering a password. Use HTTPS outside a
+              trusted private network.
+            </li>
+            <li>
+              Enter the same password twice. Use 12 to 256 characters and choose
+              something different from your username. Select
+              <strong>Activate account</strong>.
+            </li>
+            <li>
+              Check the name, level and available routes on
+              <strong>Overview</strong>. For future visits, open the portal and
+              sign in with your username and password.
+            </li>
+          </ol>
+          <p>
+            Each link works once. If the link has expired, ask the administrator
+            for a fresh one. If you already activated the account, use Sign in.
+          </p>
+        </section>
+        <section id="chat">
+          <h2>Send a first message</h2>
+          <p>
+            Open <strong>Chat</strong>, choose an available text route and ask a
+            short question. A route is the name you use to reach a service. For
+            example, your administrator may offer <code>auto</code>. Check for a
+            reply, then open <strong>Usage</strong> to confirm the request.
+          </p>
+          <p>
+            Copy anything you want to keep before leaving Chat. The browser
+            keeps the conversation only in the current view. For images, speech
+            or transcription, choose the matching task if your account offers
+            it. A route that reads pictures may have no image creation option.
+          </p>
+        </section>
+        <section id="downloads">
+          <h2>Install the desktop app</h2>
+          <p>
+            In <strong>Downloads</strong>, choose a ready chat route under
+            <strong>Route for desktop and Hermes</strong>. Look under
+            <strong>Desktop app</strong> for your platform.
+          </p>
+          <p>
+            <a href="windows.html">Follow the Windows installation guide →</a>
+          </p>
+          <p>
+            On an Apple silicon Mac, extract the ZIP and open the app. Keep
+            <code>router-setup.json</code> beside it. Select that file if
+            prompted, check the server address, then connect. If your system
+            blocks the preview build, ask the administrator for a verified
+            package.
+          </p>
+          <p>
+            Stay signed in until the first connection. The private setup code
+            works once for up to 30 minutes. Signing out or downloading another
+            copy for that platform invalidates the previous code. Keep the
+            archive and setup file private. If Desktop app is missing, ask which
+            packages the administrator provides.
+          </p>
+        </section>
+        <section id="keys">
+          <h2>Connect an app with an API key</h2>
+          <ol>
+            <li>
+              In <strong>API keys</strong>, enter a recognizable device name and
+              select <strong>Create key</strong>. Use a separate key for each
+              app.
+            </li>
+            <li>
+              Copy the key into the app’s secret field. Copy the base URL and
+              the model name exactly as shown. Save the key securely before
+              choosing <strong>I saved the key</strong>. You only see it once.
+            </li>
+            <li>
+              Send a test message from the app. Find the matching key in
+              <strong>Usage</strong>. If you lose the key, create a replacement
+              and revoke the old one.
+            </li>
+          </ol>
+          <p>
+            Desktop setup creates its own key automatically. You never need an
+            operator key for a personal app.
+          </p>
+        </section>
+        <section id="hermes">
+          <h2>Set up Hermes</h2>
+          <ol>
+            <li>
+              Choose a route in <strong>Downloads</strong> and select
+              <strong>Download config.yaml</strong>. For a fresh installation
+              save it as <code>~/.hermes/config.yaml</code>. For an existing
+              installation, back up the configuration and merge only the model
+              section.
+            </li>
+            <li>
+              Under <strong>API keys</strong> create a key for this device. In
+              <code>~/.hermes/.env</code> add
+              <code>MODEL_ROUTER_API_KEY=your-key</code>, replacing the
+              placeholder with the new secret.
+            </li>
+            <li>
+              Restart Hermes. Send a message and check
+              <strong>Usage</strong> for the request.
+            </li>
+          </ol>
+        </section>
+        <section id="usage">
+          <h2>Read usage and billing</h2>
+          <p>
+            <strong>Overview</strong> shows your current allowance and reset
+            time when a limit applies. All keys share the account budget. A slot
+            represents one simultaneous request. If all slots are busy, wait for
+            one to finish.
+          </p>
+          <p>
+            <strong>Usage</strong> groups input and output tokens by period, key
+            and model. History uses UTC calendar days. Changing the range leaves
+            the budget unchanged. Choose <strong>Refresh usage</strong> after a
+            request finishes.
+          </p>
+          <p>
+            If billing is enabled, check the plan and balance on Overview. A
+            plan can count money or tokens. Use the offered checkout only after
+            checking the price and whether it renews. If you have no balance or
+            purchase option, ask your administrator about the plan.
+          </p>
+        </section>
+        <section id="recovery">
+          <h2>Recover access or replace a device</h2>
+          <h3>Forgot your password?</h3>
+          <p>
+            Ask your administrator for a password reset link. To change a known
+            password use <strong>Account → Change password</strong>. Existing
+            API keys keep working.
+          </p>
+          <h3>Lost your authenticator?</h3>
+          <p>
+            Choose <strong>Use recovery code</strong> at the two-step prompt,
+            then enroll a new authenticator in <strong>Account</strong>. If you
+            lost both, ask the administrator for account recovery.
+          </p>
+          <h3>Lost a device or saw a rejected key?</h3>
+          <p>
+            Open <strong>Devices</strong> to review activity. In
+            <strong>API keys</strong>, match the device name and short ID,
+            select <strong>Revoke</strong> and confirm. New requests with that
+            key will fail. On a trusted computer use a fresh download or a
+            replacement key. Keep your existing local profile if you want its
+            history.
+          </p>
+        </section>
+        <section id="trouble">
+          <h2>Troubleshoot a connection</h2>
+          <ul>
+            <li>
+              <strong>No route available.</strong> Check Overview. Ask which
+              chat route your level includes and whether it is ready.
+            </li>
+            <li>
+              <strong>Server unreachable or timed out.</strong> Check the
+              network or required VPN. Open the portal on the same device and
+              compare the address with Downloads. Report a certificate warning
+              to the administrator.
+            </li>
+            <li>
+              <strong>Permission denied or budget exhausted.</strong> Check the
+              selected route, key and balance. A new key shares the same limits.
+            </li>
+          </ul>
+          <p>
+            For support, share the time, route, device and exact error. Remove
+            passwords, keys, QR codes, setup files and private messages from
+            screenshots.
+          </p>
+        </section>
+        <footer><a href="#top">Back to top ↑</a></footer>
+      </main>
+    </div>
+  </body>
+</html>

@@ -1,3 +1,4 @@
+import { HelpLink } from "./HelpLink";
 import {
   ArrowUpRight,
   ChevronRight,
@@ -206,6 +207,7 @@ export function App() {
       <div className="unlock">
         <Network size={34} />
         <h1>Model Router</h1>
+        <HelpLink guide="admin" />
         {portalEnabled && (
           <div className="user-entry paper">
             <h2>Your account</h2>
@@ -269,6 +271,7 @@ export function App() {
       <div className="unlock">
         <Network size={32} />
         <h1>Model Router</h1>
+        <HelpLink guide="admin" />
         <p>{connectionError || "Connecting to your router…"}</p>
       </div>
     );
@@ -314,6 +317,7 @@ export function App() {
           />
           {state.environment_label || new URL(state.base_url).host}
         </span>
+        <HelpLink guide="admin" />
       </header>
       <nav className="topbar paper" aria-label="Main navigation">
         <div className="tabs">

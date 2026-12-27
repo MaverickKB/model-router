@@ -1,3 +1,4 @@
+import { HelpLink } from "../HelpLink";
 import { KeyRound, Network } from "lucide-react";
 import { useState } from "react";
 import { ApiError, post } from "../api";
@@ -75,6 +76,7 @@ export function PortalSignIn({
     <div className="unlock">
       <Network size={34} />
       <h1>Model Router · Portal</h1>
+      <HelpLink guide="portal" />
       <p>
         {challenge
           ? "Complete two-step verification"

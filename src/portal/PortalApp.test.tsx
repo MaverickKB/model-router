@@ -647,6 +647,13 @@ it("discards stale chat on an account change and offers only available packages"
   expect(screen.queryByText("private draft")).toBeNull();
   await user.click(screen.getByRole("button", { name: "Downloads" }));
   expect(await screen.findByRole("button", { name: /Windows/ })).toBeEnabled();
+  expect(screen.getByRole("link", { name: "Help" })).toHaveAttribute(
+    "href",
+    "/assets/help/portal.html",
+  );
+  expect(
+    screen.getByRole("link", { name: "Windows installation guide" }),
+  ).toHaveAttribute("href", "/assets/help/windows.html");
   expect(screen.getByText(/one-time setup code/)).toBeVisible();
   expect(screen.getByText("http://192.168.1.10:8080/v1")).toBeVisible();
   expect(
@@ -688,4 +695,20 @@ it("offers only assigned tasks and keeps remote image links opt-in", async () =>
   ).toHaveAttribute("rel", "noreferrer noopener");
   expect(screen.queryByRole("img")).toBeNull();
   expect(renderImage).toHaveBeenCalledWith({ prompt: "garden" });
+});
+
+it("keeps an invitation private and open when following help", async () => {
+  history.replaceState(null, "", "/portal#token=sample");
+  const calls = stubFetch({
+    "GET /api/v1/portal/status": () => ({
+      body: { ...enabled, signed_in: false },
+    }),
+  });
+  render(<PortalApp />);
+  await screen.findByRole("button", { name: "Activate account" });
+  const link = screen.getByRole("link", { name: "Help" });
+  expect(link).toHaveAttribute("href", "/assets/help/portal.html");
+  expect(link).toHaveAttribute("target", "_blank");
+  expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  expect(calls).toEqual(["GET /api/v1/portal/status"]);
 });

@@ -8,6 +8,18 @@ The interface takes visual and workflow cues from NVIDIA PAIR. Attribution and t
 
 [Set up internal access, paid and VIP routes, media, web chat and desktop clients](docs/ACCOUNT_ROUTING.md)
 
+## In-app help
+
+Choose **Help** beside the connection indicator or on the sign-in screen. The guide opens in a separate tab, so a draft, invitation or newly issued key stays in its original tab. Bookmark a topic by selecting its heading in the guide navigation. Search works locally.
+
+| Audience | Path on your router | Tasks |
+| --- | --- | --- |
+| Administrators | `/assets/help/admin.html` | Connect engines, invite users, reset access, set limits and diagnose requests |
+| Account holders | `/assets/help/portal.html` | Activate an account, chat, check usage and connect apps |
+| Windows users | `/assets/help/windows.html` | Extract a personalized download, install and recover access |
+
+The built site serves these guides from [public/assets/help](public/assets/help). Include the directory and its styles and script when deploying assets. Each guide is public and contains no account data. See [device setup and site-specific guides](docs/ACCOUNT_ROUTING.md#publish-a-windows-walkthrough).
+
 ## Install
 
 Requirements: Python 3.11+, uv, Node.js 22.12+ and npm.

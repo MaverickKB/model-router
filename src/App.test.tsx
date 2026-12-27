@@ -107,6 +107,9 @@ it("puts operator access and route gates on reachable Settings and Routes pages"
   render(<App />);
   const user = userEvent.setup();
   expect(await screen.findByText("First-use setup")).toBeInTheDocument();
+  const help = screen.getByRole("link", { name: "Help" });
+  expect(help).toHaveAttribute("href", "/assets/help/admin.html");
+  expect(help).toHaveAttribute("target", "_blank");
   expect(
     screen.getByRole("button", { name: "Review access" }),
   ).toBeInTheDocument();
