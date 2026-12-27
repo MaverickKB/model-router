@@ -31,7 +31,19 @@ class RouterServer(uvicorn.Server):
     async def on_tick(self, counter):
         if await super().on_tick(counter):
             return True
-        if not self.pending or self.server_state.tasks:
+        if not self.pending:
+            return False
+
+        # An accepted connection can be reading its first headers or waiting
+        # for another request between ASGI tasks. Let those clients finish.
+        # Announce close on subsequent replies so polling clients release
+        # keep-alive connections. Uvicorn rebuilds defaults every second.
+        close = (b"connection", b"close")
+        if close not in self.config.encoded_headers:
+            self.config.encoded_headers.append(close)
+        if close not in self.server_state.default_headers:
+            self.server_state.default_headers.append(close)
+        if self.server_state.connections or self.server_state.tasks:
             return False
 
         native = self.config.app.state.native_owner.task

@@ -86,7 +86,18 @@ def test_reload_during_stream(tmp_path):
                 assert sum("last" in line for line in tail) == 1
                 assert tail.count("data: [DONE]") == 1
             second = wait_for_generation(http, process, first)
-            process.send_signal(signal.SIGHUP)
+            # A connection with incomplete headers has no ASGI task yet.
+            # A reload must preserve the request all the way to its response.
+            with socket.create_connection(("127.0.0.1", port), timeout=5) as peer:
+                peer.sendall(b"GET /api/v1/reload HTTP/1.1\r\nHost: localhost\r\n")
+                process.send_signal(signal.SIGHUP)
+                time.sleep(0.4)
+                pending = http.get("/api/v1/reload")
+                assert pending.json()["generation"] == second
+                assert pending.json()["pending"]
+                assert pending.headers["connection"] == "close"
+                peer.sendall(b"\r\n")
+                assert peer.recv(1024).startswith(b"HTTP/1.1 200")
             wait_for_generation(http, process, second)
             rows = http.get("/api/v1/state").json()["events"]
             assert len(rows) == 1
