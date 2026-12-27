@@ -183,3 +183,58 @@ it("filters router phases and keeps orphaned requests out of active traffic", as
   await user.click(screen.getByRole("button", { name: "Errors" }));
   expect(screen.getByText("orphaned")).toBeVisible();
 });
+
+it("keeps denied route, HTTP result, reason and key evidence together, with full-row inspection", async () => {
+  stubFetch();
+  const denied: Job = {
+    ...job,
+    status: "denied",
+    http_status: 403,
+    caller: {
+      id: "observed",
+      policy_id: null,
+      name: "Unkeyed connection",
+      source_address: "192.0.2.10",
+      software: "Example",
+      reported_name: "Example app",
+      identity_basis: "shared_access",
+      last_seen: job.ts,
+      last_path: "/v1/chat/completions",
+    },
+    decision: {
+      candidates: [],
+      rejections: [],
+      error: "Route is outside the client's allowlist",
+    },
+  };
+  const test: Job = {
+    ...job,
+    id: "check",
+    caller: { ...denied.caller!, identity_basis: "operator_test" },
+  };
+  const onSelect = vi.fn();
+  render(<TrafficView events={[test, denied]} engines={[]} onSelect={onSelect} />);
+  const user = userEvent.setup();
+  expect(screen.getByText("Console policy test")).toBeVisible();
+  await user.type(screen.getByRole("textbox", { name: "Search traffic" }), "403");
+  expect(screen.queryByText("Console policy test")).toBeNull();
+  expect(screen.getByText("No caller key supplied")).toBeVisible();
+  expect(screen.getByText("auto")).toBeVisible();
+  expect(screen.getByText(/lacks permission for the requested route/)).toBeVisible();
+  expect(screen.getByText(/1 of 2 recent requests/)).toBeVisible();
+  await user.click(screen.getByText("HTTP 403"));
+  expect(onSelect).toHaveBeenCalledWith(denied);
+  expect(screen.getByRole("button", { name: "Start capture" })).not.toBeVisible();
+});
+
+it("requires confirmation before starting a payload capture", async () => {
+  stubFetch();
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  render(<TrafficView events={[]} engines={[]} onSelect={vi.fn()} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByText(/Advanced · Debug capture/));
+  await user.click(screen.getByRole("button", { name: "Start capture" }));
+  expect(confirm).toHaveBeenCalledTimes(1);
+  expect(fetch).not.toHaveBeenCalledWith("/api/v1/debug/start", expect.anything());
+  confirm.mockRestore();
+});

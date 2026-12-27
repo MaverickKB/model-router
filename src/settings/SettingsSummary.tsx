@@ -1,3 +1,4 @@
+import { sharingDescription } from "./ChangePreview";
 import { plural } from "../components";
 import type { AccountSummary, Config } from "../types";
 
@@ -65,7 +66,7 @@ export function SavedAccess({
         <div>
           <dt>Caller keys</dt>
           <dd>
-            {`Each route chooses whether a key is required. All connections are observed. ${shared ? `Unkeyed callers without a source override use “${shared.name}” where the selected route permits them.` : "Without a selected default policy, unkeyed callers still appear in the inventory and can use only routes that permit them."} Supplied keys select their named policy and may be reused across callers.`}
+            {`Each route chooses whether a key is required. All connections are observed. ${shared ? sharingDescription(config, shared.id) : "Without a default, apps need a caller key, a matching source policy or an authorized device. A route with an optional key still requires permission."} Supplied keys select their named policy and may be reused across callers.`}
           </dd>
         </div>
         <div>

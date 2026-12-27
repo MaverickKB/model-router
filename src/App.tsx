@@ -19,7 +19,17 @@ import {
   networkIsScanning,
 } from "./network/NetworkView";
 import "./styles.css";
-import type { Client, Config, Engine, Job, ReleaseStatus, Route } from "./types";
+import "./setup.css";
+import { canLeave } from "./draftGuard";
+import { Readiness } from "./views/Readiness";
+import type {
+  Client,
+  Config,
+  Engine,
+  Job,
+  ReleaseStatus,
+  Route,
+} from "./types";
 import { useRouterState } from "./useRouterState";
 import { ActivityRail } from "./views/ActivityRail";
 import { ClientsView } from "./views/ClientsView";
@@ -38,19 +48,27 @@ import { SettingsPage, type Section } from "./settings/SettingsPage";
 import { MergeEnginesDialog } from "./editors/MergeEnginesDialog";
 import { engineUrls } from "./engine-addresses";
 
-type Tab =
-  | "Overview"
-  | "Traffic"
-  | "Network"
-  | "Routes"
-  | "Callers"
-  | "Usage"
-  | "Settings";
+const tabs = [
+  "Overview",
+  "Traffic",
+  "Network",
+  "Routes",
+  "Callers",
+  "Usage",
+  "Settings",
+] as const;
+type Tab = (typeof tabs)[number];
+function currentTab(): Tab {
+  return (
+    tabs.find((tab) => tab.toLowerCase() === location.hash.slice(1)) ??
+    "Overview"
+  );
+}
 export function App() {
   const { state, locked, connectionError, reload } = useRouterState();
   const { accounts } = useAccounts();
   const [error, setError] = useState("");
-  const [tab, setTab] = useState<Tab>("Overview");
+  const [tab, setTab] = useState<Tab>(currentTab);
   const [settingsSection, setSettingsSection] = useState<Section>("Access");
   const [focusDiscoveryTargets, setFocusDiscoveryTargets] = useState(false);
   const [engine, setEngine] = useState<Engine | null>(null),
@@ -155,6 +173,23 @@ export function App() {
       ignore = true;
     };
   }, [state?.config.updates.check_enabled]);
+  useEffect(() => {
+    function navigate() {
+      const next = currentTab();
+      if (tab === next) return;
+      if (!canLeave()) {
+        history.pushState(null, "", "#" + tab.toLowerCase());
+        return;
+      }
+      setTab(next);
+      setSettingsSection("Access");
+      setFocusDiscoveryTargets(false);
+      setHover(null);
+      setJob(null);
+    }
+    window.addEventListener("popstate", navigate);
+    return () => window.removeEventListener("popstate", navigate);
+  }, [tab]);
   if (locked)
     return (
       <div className="unlock">
@@ -222,6 +257,8 @@ export function App() {
     section: Section = "Access",
     focusTargets = false,
   ) {
+    if (!canLeave()) return false;
+    if (tab !== t) history.pushState(null, "", "#" + t.toLowerCase());
     setSettingsSection(section);
     setFocusDiscoveryTargets(
       t === "Settings" && section === "Discovery" && focusTargets,
@@ -230,6 +267,8 @@ export function App() {
     setError("");
     setHover(null);
     workspace.current?.querySelector("main")?.scrollTo({ top: 0 });
+    workspace.current?.scrollTo({ top: 0 });
+    return true;
   }
   function configureDiscovery() {
     selectTab("Settings", "Discovery", true);
@@ -241,7 +280,10 @@ export function App() {
           <Network size={25} strokeWidth={1.7} />
           <span>Model Router</span>
         </div>
-        <span className="connection">
+        <span
+          className="connection"
+          title="Connection to the router console. See Overview for model availability."
+        >
           <span
             className={`status-dot ${connectionError ? "offline" : "available"}`}
           />
@@ -250,17 +292,7 @@ export function App() {
       </header>
       <nav className="topbar paper" aria-label="Main navigation">
         <div className="tabs">
-          {(
-            [
-              "Overview",
-              "Traffic",
-              "Network",
-              "Routes",
-              "Callers",
-              "Usage",
-              "Settings",
-            ] as Tab[]
-          ).map((t) => (
+          {tabs.map((t) => (
             <button
               key={t}
               aria-current={tab === t ? "page" : undefined}
@@ -282,14 +314,24 @@ export function App() {
               Connect engine
             </button>
           ) : tab === "Routes" ? (
-            <button className="primary" onClick={() => setRoute(newRoute())}>
+            <button
+              className="primary"
+              onClick={() => {
+                if (canLeave()) setRoute(newRoute());
+              }}
+            >
               <Plus size={16} />
               Add route
             </button>
           ) : tab === "Callers" ? (
-            <button className="primary" onClick={() => setClient(newClient())}>
+            <button
+              className="primary"
+              onClick={() => {
+                if (canLeave()) setClient(newClient());
+              }}
+            >
               <Plus size={16} />
-              Add caller
+              Create permission policy
             </button>
           ) : null}
         </div>
@@ -303,24 +345,6 @@ export function App() {
             onClick={() => setError("")}
           >
             <X size={16} />
-          </button>
-        </div>
-      )}
-      {state.setup_required && (
-        <div className="setup-banner" role="status">
-          <div>
-            <strong>First-use setup</strong>
-            <span>
-              This private setup session is ready. Connect an engine, review
-              access, then save to finish setup.
-            </span>
-          </div>
-          <button
-            className="subtle"
-            onClick={() => selectTab("Settings", "Access")}
-          >
-            Review access
-            <ChevronRight size={14} />
           </button>
         </div>
       )}
@@ -347,13 +371,15 @@ export function App() {
         className={"workspace " + (tab === "Routes" ? "routes-workspace" : "")}
         ref={workspace}
       >
-        <ActivityRail
-          events={state.events}
-          engines={state.engines}
-          hover={hover}
-          onHover={setHover}
-          onSelect={setJob}
-        />
+        {tab !== "Traffic" && (
+          <ActivityRail
+            events={state.events}
+            engines={state.engines}
+            hover={hover}
+            onHover={setHover}
+            onSelect={setJob}
+          />
+        )}
         {curve && (
           <svg className="route-connection" aria-hidden="true">
             <path d={curve} />
@@ -367,6 +393,13 @@ export function App() {
           ))}
           {tab === "Overview" && (
             <section className="overview">
+              <Readiness
+                state={state}
+                onTraffic={() => selectTab("Traffic")}
+                onReview={() => selectTab("Settings", "Access")}
+                onRoutes={() => selectTab("Routes")}
+                onConnect={() => setEndpoints(true)}
+              />
               <div className="section-heading">
                 <div>
                   <h1>Your engines</h1>
@@ -388,7 +421,9 @@ export function App() {
                   {hasDiscoveryScope || networkIsScanning(state.network) ? (
                     <Radio
                       size={16}
-                      className={networkIsScanning(state.network) ? "pulse" : ""}
+                      className={
+                        networkIsScanning(state.network) ? "pulse" : ""
+                      }
                     />
                   ) : (
                     <ChevronRight size={16} />
@@ -422,6 +457,7 @@ export function App() {
                   <EngineCard
                     key={e.id}
                     engine={e}
+                    config={config}
                     performance={{
                       rows: rowsForEngine(
                         performance.summary,
@@ -583,10 +619,7 @@ export function App() {
                       : ""}
                   </span>
                 </div>
-                <button
-                  className="text-button"
-                  onClick={configureDiscovery}
-                >
+                <button className="text-button" onClick={configureDiscovery}>
                   Configure discovery
                   <ChevronRight size={14} />
                 </button>
@@ -597,10 +630,16 @@ export function App() {
             </section>
           )}
           {tab === "Traffic" && (
-            <TrafficView events={state.events} engines={state.engines} onSelect={setJob} />
+            <TrafficView
+              events={state.events}
+              engines={state.engines}
+              onSelect={setJob}
+            />
           )}
           {tab === "Network" && (
             <NetworkView
+              engines={state.engines}
+              onAddEngine={() => setEngine(newEngine())}
               report={state.network}
               scopeReady={hasDiscoveryScope}
               onConfigureDiscovery={configureDiscovery}
@@ -651,7 +690,9 @@ export function App() {
               config={config}
               engines={state.engines}
               activeClient={activeClient}
-              onSelect={setClient}
+              onSelect={(value) => {
+                if (canLeave()) setClient(value);
+              }}
               save={save}
               clients={state.clients}
               callers={state.observed_callers}
@@ -673,6 +714,7 @@ export function App() {
           )}
           {tab === "Usage" && (
             <UsageView
+              events={state.events}
               summary={usageSummary}
               accounts={accounts}
               error={usageError}
@@ -696,6 +738,9 @@ export function App() {
       {engine && (
         <EngineEditor
           initial={engine}
+          hasCredential={
+            state.engines.find((e) => e.id === engine.id)?.has_credential
+          }
           models={state.engines.find((e) => e.id === engine.id)?.models || []}
           config={config}
           save={save}
@@ -720,16 +765,30 @@ export function App() {
       )}
       {endpoints && (
         <ConnectionDialog
-          config={config}
-          baseUrl={state.base_url}
+          state={state}
+          save={save}
           onClose={() => setEndpoints(false)}
-          onManage={() => selectTab("Callers")}
+          onFix={() => selectTab("Overview")}
+          onTraffic={() => selectTab("Traffic")}
+          onManage={(value) => {
+            if (selectTab("Callers")) setClient(value ?? null);
+          }}
         />
       )}
       {job && (
         <JobDialog
           job={state.events.find((event) => event.id === job.id) || job}
           onClose={() => setJob(null)}
+          onAccounts={() => {
+            if (selectTab("Settings", "Accounts")) setJob(null);
+          }}
+          onPolicy={(id) => {
+            if (!selectTab("Callers")) return;
+            setJob(null);
+            const matched = state.clients.find((client) => client.id === id);
+            setClient(matched ?? null);
+            if (!matched) setEndpoints(true);
+          }}
         />
       )}
     </div>

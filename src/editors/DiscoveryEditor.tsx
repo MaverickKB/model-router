@@ -1,3 +1,5 @@
+import { DiscoveryPreview } from "../settings/ChangePreview";
+import { useDraftGuard } from "../draftGuard";
 import { Check, Save } from "lucide-react";
 import { useState } from "react";
 import { Field, ListInput, Select, Switch } from "../components";
@@ -19,6 +21,9 @@ export function DiscoveryEditor({
     [error, setError] = useState(""),
     [saved, setSaved] = useState(false);
   const [baseline, setBaseline] = useState(config.discovery);
+  const [busy, setBusy] = useState(false);
+  const changed = !sameRecord(baseline, draft);
+  useDraftGuard(changed);
   return (
     <form
       className="settings-form"
@@ -26,6 +31,24 @@ export function DiscoveryEditor({
         e.preventDefault();
         try {
           requireUnchanged(baseline, config.discovery, "discovery policy");
+          if (busy) return;
+          if (
+            draft.inspect_all_open_ports &&
+            !baseline.inspect_all_open_ports &&
+            !window.confirm(
+              "Send HTTP requests to every open port in scope? This can affect printers and other services.",
+            )
+          )
+            return;
+          if (
+            draft.auto_register &&
+            !baseline.auto_register &&
+            !window.confirm(
+              "Automatically connect recognized engines in this scope? They may receive requests without further review.",
+            )
+          )
+            return;
+          setBusy(true);
           const result = await save({ ...config, discovery: draft });
           setBaseline(result.discovery);
           set(result.discovery);
@@ -33,15 +56,13 @@ export function DiscoveryEditor({
           setSaved(true);
         } catch (err) {
           setError(String(err instanceof Error ? err.message : err));
+        } finally {
+          setBusy(false);
         }
       }}
     >
       <SavedDiscovery config={config} />
-      {!sameRecord(baseline, draft) && (
-        <p className="hint" role="status">
-          Changes below are not active until saved.
-        </p>
-      )}
+
       <div className="setting-row">
         <div>
           <strong>Automatic discovery</strong>
@@ -55,7 +76,7 @@ export function DiscoveryEditor({
       </div>
       <Field
         label="Where to look"
-        hint="Hostnames, IP addresses, or network ranges, separated by commas. IP/CIDR scopes avoid DNS ambiguity. Hostname addresses are checked but are not pinned through connection; DNS rebinding protection remains open work."
+        hint="Start with one server you manage. Enter a hostname or IP address without a port or URL, or a network range. Separate entries with commas. For a fixed destination, use an IP address because hostnames can change."
       >
         <ListInput
           autoFocus={focusTargets}
@@ -136,49 +157,52 @@ export function DiscoveryEditor({
           }
         />
       </div>
-      <Field
-        label="Maximum addresses per sweep"
-        hint="Increase this budget to cover a larger network. Exceeding it reports an error and performs no scan."
-      >
-        <input
-          type="number"
-          min="1"
-          value={draft.max_addresses}
-          onChange={(e) =>
-            set({ ...draft, max_addresses: Number(e.target.value) })
-          }
-        />
-      </Field>
-      <div className="field-pair">
+      <details className="advanced">
+        <summary>Scan limits and caller history</summary>
         <Field
-          label="Caller retention (days)"
-          hint="How long a source stays on the Clients page after its last request. Lowering this removes departed hosts from the list."
+          label="Maximum addresses per sweep"
+          hint="Increase this budget to cover a larger network. Exceeding it reports an error and performs no scan."
         >
           <input
             type="number"
             min="1"
-            max="365"
-            value={draft.caller_retention_days}
+            value={draft.max_addresses}
             onChange={(e) =>
-              set({ ...draft, caller_retention_days: Number(e.target.value) })
+              set({ ...draft, max_addresses: Number(e.target.value) })
             }
           />
         </Field>
-        <Field
-          label="Maximum caller rows"
-          hint="The hard ceiling on stored caller rows. The most recent are kept and older rows are trimmed first."
-        >
-          <input
-            type="number"
-            min="10"
-            max="100000"
-            value={draft.caller_row_limit}
-            onChange={(e) =>
-              set({ ...draft, caller_row_limit: Number(e.target.value) })
-            }
-          />
-        </Field>
-      </div>
+        <div className="field-pair">
+          <Field
+            label="Caller retention (days)"
+            hint="How long a source stays on the Callers page after its last request. Lowering this removes departed hosts from the list."
+          >
+            <input
+              type="number"
+              min="1"
+              max="365"
+              value={draft.caller_retention_days}
+              onChange={(e) =>
+                set({ ...draft, caller_retention_days: Number(e.target.value) })
+              }
+            />
+          </Field>
+          <Field
+            label="Maximum caller rows"
+            hint="The hard ceiling on stored caller rows. The most recent are kept and older rows are trimmed first."
+          >
+            <input
+              type="number"
+              min="10"
+              max="100000"
+              value={draft.caller_row_limit}
+              onChange={(e) =>
+                set({ ...draft, caller_row_limit: Number(e.target.value) })
+              }
+            />
+          </Field>
+        </div>
+      </details>
       <div className="setting-row">
         <div>
           <strong>Register discovered engines</strong>
@@ -283,6 +307,7 @@ export function DiscoveryEditor({
           />
         </Field>
       </details>
+      {changed && <DiscoveryPreview saved={baseline} draft={draft} />}
       {error && (
         <p role="alert" className="error">
           {error}
@@ -290,14 +315,14 @@ export function DiscoveryEditor({
       )}
       <footer>
         {saved && sameRecord(baseline, draft) && (
-          <span className="saved">
+          <span className="saved" role="status">
             <Check size={15} />
-            Discovery settings saved
+            Discovery settings saved. Return to Network to discover servers.
           </span>
         )}
-        <button className="primary">
+        <button className="primary" disabled={busy}>
           <Save size={15} />
-          Save discovery
+          {busy ? "Saving…" : "Save discovery"}
         </button>
       </footer>
     </form>

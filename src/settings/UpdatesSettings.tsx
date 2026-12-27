@@ -33,20 +33,22 @@ export function UpdatesSettings({
   return (
     <section aria-labelledby="updates-heading" className="access-settings">
       <h2 id="updates-heading">Updates</h2>
-      <p>
-        Checking uses public GitHub releases. No GitHub account is required.
-        Applying a release is one explicit click, then the router restarts.
+      <HotReload busy={busy !== ""} />
+      <p className="hint">
+        Installing a release downloads code from GitHub. Servers with hot reload
+        wait for active requests. Other servers restart immediately.
       </p>
       <div className="setting-row">
         <div>
           <strong>Check GitHub for releases</strong>
           <p>
-            Repository {draft.repository}. Turn this off if this install should
-            not contact GitHub.
+            Repository {status?.repository || draft.repository}. This switch
+            saves immediately. Turn it off to stop release checks.
           </p>
         </div>
         <Switch
           label="Check GitHub for releases"
+          disabled={busy !== ""}
           checked={draft.check_enabled}
           onChange={async () => {
             const updates = {
@@ -73,7 +75,12 @@ export function UpdatesSettings({
           {status.error}
         </p>
       )}
-      {status?.notes && <pre className="update-notes">{status.notes}</pre>}
+      {status?.notes && (
+        <details className="advanced">
+          <summary>Release notes</summary>
+          <pre className="update-notes">{status.notes}</pre>
+        </details>
+      )}
       {status?.html_url && (
         <p>
           <a href={status.html_url} target="_blank" rel="noreferrer">
@@ -84,8 +91,12 @@ export function UpdatesSettings({
       <div className="setting-row">
         <button
           type="button"
-          disabled={busy !== ""}
-          onClick={() => void load(true)}
+          disabled={busy !== "" || !draft.check_enabled}
+          onClick={async () => {
+            setBusy("checking");
+            await load(true);
+            setBusy("");
+          }}
         >
           Check now
         </button>
@@ -95,10 +106,17 @@ export function UpdatesSettings({
           disabled={!status?.available || busy !== ""}
           onClick={async () => {
             if (!status?.latest) return;
+            if (
+              !window.confirm(
+                `Install ${status.latest} from ${status.repository}? Without hot reload, the router restarts immediately and may interrupt active requests.`,
+              )
+            )
+              return;
             setBusy("apply");
             setError("");
             try {
               await post("/api/v1/updates/apply", { tag: status.latest });
+              setBusy("installed");
             } catch (e) {
               setError(e instanceof Error ? e.message : String(e));
               setBusy("");
@@ -108,8 +126,17 @@ export function UpdatesSettings({
           {busy === "apply" ? "Updating…" : "Install update"}
         </button>
       </div>
-      {error && <p className="error">{error}</p>}
-      <HotReload busy={busy !== ""} />
+      {busy === "installed" && (
+        <p role="status">
+          Update installed. Refresh this page after the router reloads to verify
+          the running version.
+        </p>
+      )}
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
     </section>
   );
 }

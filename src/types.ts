@@ -245,6 +245,7 @@ export interface ObservedCaller {
   recent_source_addresses?: string[];
 }
 export interface Job {
+  attempt_count?: number;
   // Native jobs report their own outcome without a routing policy or attempts.
   protocol?: string;
   native_job_state?: string;
@@ -323,6 +324,7 @@ export interface PerformanceSummary {
 }
 export interface State {
   setup_required: boolean;
+  app_verified?: boolean;
   observed_callers?: ObservedCaller[];
   route_map?: RouteMap;
   warnings?: string[];
@@ -499,12 +501,13 @@ export interface UsageCharge {
 
 export interface ModelUsageEntry extends UsageRanges {
   model: string;
+  priced?: boolean;
 }
 
 export interface CallerUsageDetail {
   id: string;
   name: string;
-  basis: "account" | "named" | "hostname" | "login" | "address";
+  basis: "account" | "named" | "hostname" | "login" | "address" | "console";
   sources: string[];
   addresses: string[];
   logins: string[];

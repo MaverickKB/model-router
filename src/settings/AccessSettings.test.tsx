@@ -30,6 +30,15 @@ describe("Access settings", () => {
       />,
     );
     await user.click(screen.getByRole("switch", { name: "Operator sign-in" }));
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    await user.click(
+      screen.getByRole("button", { name: "Save access settings" }),
+    );
+    expect(save).not.toHaveBeenCalled();
+    expect(confirm).toHaveBeenCalledWith(
+      expect.stringContaining("without an operator key"),
+    );
+    confirm.mockReturnValue(true);
     await user.click(
       screen.getByRole("button", { name: "Save access settings" }),
     );

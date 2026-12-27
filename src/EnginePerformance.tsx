@@ -30,7 +30,7 @@ export function EnginePerformance({
   return (
     <section className="engine-performance" aria-label="Performance">
       <header>
-        <strong>Performance</strong>
+        <strong>Engine performance</strong>
         <div
           className="segmented performance-window"
           role="group"
@@ -49,6 +49,10 @@ export function EnginePerformance({
           ))}
         </div>
       </header>
+      <p className="hint">
+        Only requests that reached this engine count here. See Traffic for
+        access denials and requests blocked before dispatch.
+      </p>
       {message && <p className="hint">{message}</p>}
       {!message &&
         rows !== null &&

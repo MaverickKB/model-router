@@ -4,11 +4,24 @@ import { workloadLabel } from "../workload";
 import { currentRequests } from "../request-status";
 import { isActive, isError, searchText } from "./request-history";
 import { sourceTimeLabel } from "../source-time";
-import { durationLabel, rateLabel } from "../performance-format";
+import { credentialLabel, resultReason } from "./request-result";
+import { callerClientLabel } from "../caller-identity";
 import { DebugPanel } from "./DebugPanel";
 import "./traffic.css";
 
-const filters = ["All", "Active", "Running", "Waiting", "Recovering", "Routing", "Errors", "Orphaned", "Completed"] as const;
+const filters = [
+  "All",
+  "Active",
+  "Errors",
+  "Denied",
+  "Completed",
+  "Cancelled",
+  "Running",
+  "Waiting",
+  "Recovering",
+  "Routing",
+  "Orphaned",
+] as const;
 type Filter = (typeof filters)[number];
 
 export function TrafficView({
@@ -24,15 +37,30 @@ export function TrafficView({
   const [search, setSearch] = useState("");
   const visible: Job[] = [];
   const needle = search.trim().toLowerCase();
-  for (const event of currentRequests(events)) {
+  const requests = currentRequests(events);
+  requests.sort((a, b) => b.ts - a.ts);
+  let active = 0;
+  for (const event of requests) {
+    if (isActive(event)) active++;
     if (filter === "Active") {
       if (!isActive(event)) continue;
     } else if (filter === "Errors") {
-      if (!isError(event) && event.status !== "cancelled") continue;
+      if (!isError(event)) continue;
     } else if (filter !== "All" && event.status !== filter.toLowerCase()) {
       continue;
     }
-    if (needle && !searchText(event).includes(needle)) continue;
+    if (needle) {
+      const text = [
+        searchText(event),
+        event.http_status,
+        credentialLabel(event),
+        resultReason(event),
+        engineName(event, engines),
+      ]
+        .join(" ")
+        .toLowerCase();
+      if (!text.includes(needle)) continue;
+    }
     visible.push(event);
   }
 
@@ -42,132 +70,129 @@ export function TrafficView({
         <div>
           <h1>Traffic</h1>
           <p>
-            Requests passing through the router. Metadata stays on; payload
-            capture is opt-in and bounded.
+            {active} active · {visible.length} of {requests.length} recent
+            requests shown, including console tests.
+            {requests.length > 0 && (
+              <>
+                {" "}
+                Start times from{" "}
+                {sourceTimeLabel(requests[requests.length - 1].ts)} to{" "}
+                {sourceTimeLabel(requests[0].ts)} (local).
+              </>
+            )}
           </p>
         </div>
-        <div className="traffic-filters">
-          <input
-            className="traffic-search"
-            aria-label="Search traffic"
-            placeholder="Search agent, job, session…"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-          />
-          <div className="traffic-filter-buttons">
-            {filters.map(
-              (value) => (
-                <button
-                  key={value}
-                  className={filter === value ? "active" : ""}
-                  aria-pressed={filter === value}
-                  onClick={() => setFilter(value)}
-                >
-                  {value}
-                </button>
-              ),
-            )}
-          </div>
+      </div>
+      <DebugPanel />
+      <div className="traffic-filters">
+        <input
+          className="traffic-search"
+          aria-label="Search traffic"
+          placeholder="Caller, route, error or session…"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+        />
+        <div
+          className="traffic-filter-buttons"
+          role="group"
+          aria-label="Filter by result"
+        >
+          {filters.map((value) => (
+            <button
+              key={value}
+              className={filter === value ? "active" : ""}
+              aria-pressed={filter === value}
+              onClick={() => setFilter(value)}
+            >
+              {value}
+            </button>
+          ))}
         </div>
       </div>
-
       <section className="paper traffic-table-card">
-        <div className="traffic-table-scroll">
-          <table className="traffic-table">
-            <thead>
-              <tr>
-                <th>Time</th>
-                <th>Caller / source</th>
-                <th>Requested</th>
-                <th>Route</th>
-                <th>Engine</th>
-                <th>Status</th>
-                <th>Kind</th>
-                <th>Elapsed</th>
-                <th>Queue</th>
-                <th>Upstream</th>
-                <th>Tokens</th>
-                <th>First chunk</th>
-                <th>Output rate</th>
-                <th>Attempts</th>
-                <th>Last attempt</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visible.map((event) => (
-                <tr key={event.id}>
-                  <td>{sourceTimeLabel(event.ts)}</td>
+        <table className="traffic-table" aria-label="Recent requests">
+          <thead>
+            <tr>
+              <th>Started</th>
+              <th>Caller / source</th>
+              <th>Route or model requested</th>
+              <th>Result</th>
+              <th>Engine / tokens</th>
+              <th>Details</th>
+            </tr>
+          </thead>
+          <tbody>
+            {visible.map((event) => {
+              const caller = event.caller;
+              const reason = resultReason(event);
+              const tokens = tokenLabel(event);
+              const engine = engineName(event, engines);
+              let name = "Caller not recorded";
+              if (caller) {
+                name = workloadLabel(caller);
+                if (name === "Unknown agent") name = callerClientLabel(caller);
+              }
+              return (
+                <tr key={event.id} onClick={() => onSelect(event)}>
+                  <td className="traffic-time">{sourceTimeLabel(event.ts)}</td>
                   <td className="traffic-caller">
-                    <button
-                      className="text-button"
-                      onClick={() => onSelect(event)}
-                      title="Inspect request and caller"
-                    >
-                      {event.caller ? workloadLabel(event.caller) : "Caller not recorded"}
-                    </button>
-                    <small className="traffic-model">
-                      {event.caller?.source_label || event.caller?.source_address}
-                      {event.caller?.account_id && <> · {event.caller.name}</>}
-                      {!event.caller && event.client}
+                    {name}
+                    <small>
+                      {caller?.source_label || caller?.source_address}
+                    </small>
+                    <small>
+                      {credentialLabel(event)}
+                      {caller?.account_id && <> · {caller.name}</>}
+                      {caller?.policy_id &&
+                        !caller.account_id &&
+                        event.client && <> · {event.client}</>}
                     </small>
                   </td>
-                  <td>{event.requested}</td>
-                  <td>{event.decision?.route ?? ""}</td>
-                  <td>
-                    {engineName(event, engines)}
-                    {event.model ? (
-                      <small className="traffic-model">{event.model}</small>
-                    ) : null}
+                  <td className="traffic-route">
+                    <span className="traffic-mobile-label">Requested </span>
+                    {event.requested || event.decision?.route || "Not recorded"}
                   </td>
-                  <td>
+                  <td className="traffic-result">
                     <span className={`traffic-status ${event.status}`}>
                       {event.status}
                     </span>
-                    {event.http_status ? (
-                      <small className="traffic-http">{event.http_status}</small>
-                    ) : null}
+                    {event.http_status && (
+                      <span className="traffic-http">
+                        HTTP {event.http_status}
+                      </span>
+                    )}
+                    {reason && <small>{reason}</small>}
                   </td>
-                  <td>{event.protocol || (event.stream ? "stream" : "json")}</td>
-                  <td>
-                    {event.elapsed_ms !== undefined
-                      ? durationLabel(event.elapsed_ms)
-                      : ""}
+                  <td className="traffic-destination">
+                    <span className="traffic-mobile-label">Engine </span>
+                    {engine || "None recorded"}
+                    {event.model && <small>{event.model}</small>}
+                    {tokens && (
+                      <small>
+                        <span>{tokens}</span> tokens
+                      </small>
+                    )}
                   </td>
-                  <td>{queueLabel(event)}</td>
-                  <td>
-                    {event.performance?.upstream_ms !== undefined
-                      ? durationLabel(event.performance.upstream_ms)
-                      : ""}
+                  <td className="traffic-details">
+                    <button
+                      aria-label={`View ${event.status} request from ${name} at ${sourceTimeLabel(event.ts)}`}
+                    >
+                      View
+                    </button>
                   </td>
-                  <td>{tokenLabel(event)}</td>
-                  <td>
-                    {event.performance?.first_chunk_ms !== null &&
-                    event.performance?.first_chunk_ms !== undefined
-                      ? durationLabel(event.performance.first_chunk_ms)
-                      : ""}
-                  </td>
-                  <td>
-                    {event.performance?.tokens_per_second !== null &&
-                    event.performance?.tokens_per_second !== undefined
-                      ? rateLabel(
-                          event.performance.tokens_per_second,
-                          event.performance.tokens_estimated,
-                        )
-                      : ""}
-                  </td>
-                  <td>{event.attempts?.length ?? ""}</td>
-                  <td>{lastAttemptLabel(event)}</td>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-          {visible.length === 0 && (
-            <p className="hint traffic-empty">No requests match this filter.</p>
-          )}
-        </div>
+              );
+            })}
+          </tbody>
+        </table>
+        {visible.length === 0 && (
+          <p className="hint traffic-empty">
+            {requests.length
+              ? "No requests match this filter."
+              : "Send a request from an app to see its result here."}
+          </p>
+        )}
       </section>
-
-      <DebugPanel />
     </section>
   );
 }
@@ -179,25 +204,6 @@ function engineName(event: Job, engines: EngineView[]) {
     if (engine.id === event.engine_id) return engine.name;
   }
   return event.engine_id;
-}
-
-function queueLabel(event: Job) {
-  if (event.performance?.queue_ms !== undefined) {
-    return durationLabel(event.performance.queue_ms);
-  }
-  if (!event.attempts?.length) return "";
-  const last = event.attempts[event.attempts.length - 1];
-  if (last.queue_ms !== undefined) {
-    return durationLabel(last.queue_ms);
-  }
-  return "";
-}
-
-function lastAttemptLabel(event: Job) {
-  if (event.code) return event.code;
-  if (!event.attempts?.length) return "";
-  const last = event.attempts[event.attempts.length - 1];
-  return last.status ?? "";
 }
 
 function tokenLabel(event: Job) {

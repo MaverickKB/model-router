@@ -315,7 +315,7 @@ export function RoutesMap({
       <div className="map-intro">
         <div>
           <h2>Live routes</h2>
-          <p>Select a live request for details or a host for route access.</p>
+          <p>Open a request for details or choose a source to review access. Select a route and then an engine to link them.</p>
         </div>
         {selected && (
           <button
@@ -367,6 +367,21 @@ export function RoutesMap({
         )}
       </div>
       {!topology && <p role="status">Waiting for the current routing map.</p>}
+      {!!active.length && (
+        <div className="map-jobs live-paths" aria-label="Active requests">
+          {active.map((job) => (
+            <button key={job.id} onClick={() => inspectJob(job)}>
+              <span className={`map-status ${job.status}`}>{job.status}</span>
+              <span>
+                {job.caller && <>{job.caller.source_label || job.caller.source_address} · </>}
+                {job.caller ? workloadLabel(job.caller) : "Source not recorded"}
+              </span>
+              <span>→ {job.decision?.route || job.requested || "Route pending"}</span>
+              <strong>→ {job.engine || "Selecting engine"}</strong>
+            </button>
+          ))}
+        </div>
+      )}
       <div className="map-scroll">
         <div
           className="route-map-board"
@@ -496,7 +511,7 @@ export function RoutesMap({
                 route.name,
                 route.require_caller_key
                   ? "Caller key required"
-                  : "Caller key optional",
+                  : "Matching access required",
                 <RouteIcon size={18} />,
                 () => editRoute(route),
                 !route.enabled,
@@ -514,7 +529,7 @@ export function RoutesMap({
               node(
                 { kind: "engine", id: engine.id },
                 engine.name,
-                `${engineHost(engine)} · ${engine.status}`,
+                `${engine.draining || engine.status === "draining" ? "Paused for new requests" : engine.status} · ${engineHost(engine)}`,
                 engine.kind === "cloud" ? (
                   <Cloud size={18} />
                 ) : (
@@ -534,21 +549,6 @@ export function RoutesMap({
         Paths show current text availability. Tools, images and capacity are
         checked per request.
       </p>
-      {!!active.length && (
-        <div className="map-jobs" aria-label="Active requests">
-          {active.map((job) => (
-            <button key={job.id} onClick={() => inspectJob(job)}>
-              <span className={`map-status ${job.status}`}>{job.status}</span>
-              {job.caller && (
-                <>{job.caller.source_label || job.caller.source_address} · </>
-              )}
-              {job.caller ? workloadLabel(job.caller) : "Source not recorded"} →{" "}
-              {job.decision?.route || job.requested} →{" "}
-              {job.engine || "Selecting"}
-            </button>
-          ))}
-        </div>
-      )}
       {selectedSource && (
         <section
           className="map-source-details"

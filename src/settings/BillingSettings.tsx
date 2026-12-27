@@ -1,3 +1,4 @@
+import { useDraftGuard } from "../draftGuard";
 import { Check, Plus, Save, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { requireUnchanged, sameRecord } from "../editor-state";
@@ -50,6 +51,7 @@ export function BillingSettings({
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const changed = !sameRecord(baseline, draft);
+  useDraftGuard(changed);
 
   function setPrices(prices: ModelPrice[]) {
     setDraft(prices);
@@ -111,8 +113,9 @@ export function BillingSettings({
             <tbody>
               {draft.map((price, index) => (
                 <tr key={index}>
-                  <td>
+                  <td data-label="Model or pattern">
                     <input
+                      aria-label="Model or pattern"
                       value={price.model_pattern}
                       placeholder="DeepSeek-*"
                       onChange={(event) =>
@@ -128,11 +131,12 @@ export function BillingSettings({
                       required
                     />
                   </td>
-                  <td>
+                  <td data-label="Prompt per 1M">
                     <input
                       type="number"
                       min="0"
                       step="0.000001"
+                      aria-label="Prompt per 1M"
                       value={price.prompt_per_million}
                       onChange={(event) =>
                         setPrices(
@@ -147,11 +151,12 @@ export function BillingSettings({
                       required
                     />
                   </td>
-                  <td>
+                  <td data-label="Completion per 1M">
                     <input
                       type="number"
                       min="0"
                       step="0.000001"
+                      aria-label="Completion per 1M"
                       value={price.completion_per_million}
                       onChange={(event) =>
                         setPrices(
@@ -166,13 +171,19 @@ export function BillingSettings({
                       required
                     />
                   </td>
-                  <td>
+                  <td data-label="Currency">
                     <input
+                      aria-label="Currency"
                       value={price.currency}
                       maxLength={8}
                       onChange={(event) =>
                         setPrices(
-                          updatePrice(draft, index, "currency", event.target.value),
+                          updatePrice(
+                            draft,
+                            index,
+                            "currency",
+                            event.target.value,
+                          ),
                         )
                       }
                       required

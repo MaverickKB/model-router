@@ -860,3 +860,32 @@ async def test_client_disconnect_returns_499(setup):
     assert sent[0]["type"] == "http.response.start"
     assert sent[0]["status"] == 499
     assert not fleet.calls
+
+
+@pytest.mark.asyncio
+async def test_real_caller_verifies_setup_and_duplicate_issue_keeps_original_key(setup):
+    app, http, _, _, _, policy = setup
+    preview = await http.post("/api/v1/try-route", json={"route": "auto", "client_id": policy.id})
+    assert preview.status_code == 200
+    assert not (await http.get("/api/v1/state")).json()["app_verified"]
+    duplicate = await http.post(f"/api/v1/clients/{policy.id}/key?replace=false")
+    assert duplicate.status_code == 409
+    assert (await send(http)).status_code == 200
+    assert (await http.get("/api/v1/state")).json()["app_verified"]
+    assert app.state.store.db.execute("SELECT id FROM first_app_request").fetchone()
+
+
+@pytest.mark.asyncio
+async def test_auth_failure_in_traffic_omits_prompt_and_key(setup):
+    app, http, _, _, _, _ = setup
+    config = app.state.store.config().model_copy(deep=True)
+    config.clients[0].enabled = False
+    app.state.store.save(config)
+    response = await send(http)
+    assert response.status_code == 401
+    latest = (await http.get("/api/v1/state")).json()["events"][0]
+    assert latest["status"] == "denied"
+    assert latest["http_status"] == 401
+    assert latest["caller"]["identity_basis"] == "unassigned"
+    assert "private prompt marker" not in json.dumps(latest)
+    assert http.headers["Authorization"][7:] not in json.dumps(latest)

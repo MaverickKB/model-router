@@ -10,6 +10,7 @@ import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
+from uuid import uuid4
 
 import httpx
 from fastapi import APIRouter, FastAPI, HTTPException, Query, Request
@@ -206,6 +207,17 @@ def create_app(state_dir: str | None = None, background=True, transport=None, sp
                 "detail": str(exc.detail),
             }
             await callers.observe(store, request, None)
+            if request.url.path.endswith("/completions") and exc.status_code in (401, 403):
+                # Authentication precedes body parsing. Never read a rejected prompt.
+                await asyncio.to_thread(store.event, {
+                    "id": uuid4().hex,
+                    "ts": time.time(),
+                    "caller": request.state.caller,
+                    "status": "denied",
+                    "http_status": exc.status_code,
+                    "attempts": [],
+                    "decision": {"error": str(exc.detail), "candidates": [], "rejections": []},
+                })
             raise
         configured = {policy.id for policy in store.config().clients}
         observed_policy = (
@@ -376,6 +388,7 @@ def create_app(state_dir: str | None = None, background=True, transport=None, sp
         )
         return {
             "setup_required": store.setup_required,
+            "app_verified": store.app_verified,
             "observed_callers": connections,
             "config": config.model_dump(),
             "network": await asyncio.to_thread(
@@ -583,12 +596,15 @@ def create_app(state_dir: str | None = None, background=True, transport=None, sp
                 obs.identity_locked = False
 
     @management.post("/clients/{client_id}/key")
-    async def issue_key(client_id: str, request: Request):
+    async def issue_key(client_id: str, request: Request, replace: bool = True):
         await identity.require_operator(request, True)
         if not any(c.id == client_id for c in store.config().clients):
             raise HTTPException(404, "Client does not exist")
-        await asyncio.to_thread(store.revoke_keys, client_id)
-        return {"key": await asyncio.to_thread(store.issue_key, client_id)}
+        try:
+            key = await asyncio.to_thread(store.issue_policy_key, client_id, replace)
+        except Conflict as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return {"key": key}
 
     @management.post("/engines/{engine_id}/refresh")
     async def refresh_one_engine(engine_id: str, request: Request):

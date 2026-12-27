@@ -1,0 +1,181 @@
+.readiness {
+  padding: 15px 18px;
+  margin-bottom: 20px;
+  border: 1px solid #ffffff21;
+  border-radius: 8px;
+  background: #141414;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.readiness-line,
+.readiness .actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 15px;
+}
+.readiness-line strong {
+  font-size: 15px;
+}
+.readiness-line span {
+  color: #ccc;
+}
+.readiness-line button {
+  background: transparent;
+  color: var(--green);
+  border: 0;
+  padding: 2px 0;
+  margin-left: auto;
+}
+.readiness h2 {
+  margin: 12px 0 0;
+  font-size: 16px;
+}
+.readiness ol {
+  margin: 5px 0 14px;
+  padding-left: 20px;
+  color: #ddd;
+}
+.transfer code {
+  user-select: all;
+  min-width: 0;
+}
+.transfer button {
+  flex-shrink: 0;
+}
+.transfer p,
+.connection-guide > p {
+  font-size: 14px;
+  line-height: 1.5;
+  color: #ccc;
+  margin: 0;
+}
+.connection-guide {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.connection-guide > h3 {
+  margin: 0;
+}
+.connection-guide > .verified {
+  color: var(--green);
+}
+.connection-guide > .error {
+  color: #ffb7ad;
+}
+.dialog footer {
+  flex-wrap: wrap;
+}
+.workspace .hint {
+  font-size: 13px;
+  line-height: 1.5;
+}
+@media (max-width: 1050px) {
+  .application .topbar {
+    flex-wrap: wrap;
+    height: auto;
+    padding: 6px 12px 10px;
+    gap: 6px;
+  }
+  .topbar .tabs {
+    display: flex;
+    width: 100%;
+    height: auto;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 2px 15px;
+  }
+  .topbar .tabs button {
+    font-size: 14px;
+    min-height: 38px;
+    height: auto;
+  }
+  .topbar .top-actions {
+    flex-wrap: wrap;
+    width: 100%;
+    gap: 6px;
+  }
+  .topbar .top-actions button {
+    font-size: 13px;
+    min-height: 36px;
+    width: auto;
+    padding: 6px 10px;
+    gap: 5px;
+  }
+  .readiness-line button {
+    margin-left: 0;
+    text-align: left;
+  }
+}
+@media (max-width: 650px) {
+  .application .topbar {
+    margin: 0 10px;
+  }
+  .topbar .tabs {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .topbar .tabs button {
+    font-size: 13px;
+    padding: 0;
+  }
+  .application .top-actions button {
+    font-size: 12px;
+    padding: 6px;
+  }
+  .top-actions button svg {
+    display: none;
+  }
+  .readiness {
+    padding: 12px;
+  }
+  .dialog .connection-guide {
+    padding: 16px;
+  }
+  .management .caller-usage-table thead {
+    display: none;
+  }
+  .management .caller-usage-table :is(table, tbody, tr, td) {
+    display: block;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  .management .caller-usage-table td::before {
+    content: attr(data-period);
+    color: #bbb;
+    margin-right: 10px;
+  }
+}
+
+.management .record-list p,
+.management .record-list small,
+.caller-usage-table th,
+.caller-usage-table td,
+.caller-usage-panel p,
+.workspace .section-heading p,
+.auto-summary span,
+.detail-editor .hint,
+.field > span {
+  font-size: 13px;
+  line-height: 1.5;
+  color: #bdbdbd;
+}
+.management .record-list button strong {
+  font-size: 14px;
+}
+.management .record-list button span,
+.caller-usage-table td {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.readiness-line button {
+  color: #ddd;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.transfer button {
+  min-width: 80px;
+}

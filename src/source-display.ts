@@ -85,6 +85,7 @@ export function sourceFriendlyName(
 export function sourceAgentLabel(callers: ObservedCaller[]): string {
   const names = new Set<string>();
   for (const caller of callers) {
+    if (caller.identity_basis === "operator_test") continue;
     const name = agentName(caller);
     if (name) names.add(name);
   }

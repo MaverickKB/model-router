@@ -139,14 +139,19 @@ describe("Saved settings and inherited choices", () => {
     const discovery = screen.getByRole("region", {
       name: "Saved discovery state",
     });
-    expect(discovery).toHaveTextContent(
-      "Operator authentication is required.",
-    );
+    expect(discovery).toHaveTextContent("Operator authentication is required.");
     expect(discovery).toHaveTextContent("Automatic registration is off");
     await user.click(
       screen.getByRole("switch", { name: "Register discovered engines" }),
     );
     expect(discovery).toHaveTextContent("Automatic registration is off");
+    expect(screen.getByText(/from Off to On/)).toHaveTextContent(
+      "Automatic registration",
+    );
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    await user.click(screen.getByRole("button", { name: "Save discovery" }));
+    expect(saved).toHaveBeenCalledTimes(1);
+    confirm.mockReturnValue(true);
     await user.click(screen.getByRole("button", { name: "Save discovery" }));
     await within(discovery).findByText(/Automatic registration is on/);
     expect(discovery).toHaveTextContent("Automatic sweeps off");
@@ -167,7 +172,89 @@ describe("Saved settings and inherited choices", () => {
     expect(saved.mock.calls[2][0].discovery.http_ports).toEqual([]);
     expect(saved.mock.calls[2][0].discovery.auto_register).toBe(true);
     await user.click(screen.getByRole("tab", { name: "Access" }));
-    expect(access).toHaveTextContent("No sweep ports are approved for HTTP inspection");
+    expect(access).toHaveTextContent(
+      "No sweep ports are approved for HTTP inspection",
+    );
     expect(access).toHaveTextContent("Automatic registration is on");
   });
+});
+
+it("keeps a draft across settings tabs and explains who receives unkeyed access", async () => {
+  const config = fixtureConfig();
+  config.clients.push({
+    id: "office",
+    name: "Office",
+    route_names: ["auto"],
+    source_networks: ["192.0.2.0/24"],
+    enabled: true,
+    allow_network_auth: false,
+    allow_direct_models: false,
+    allow_cloud: false,
+    engine_ids: [],
+    model_patterns: ["*"],
+  });
+  mockJsonFetch(() => ({ accounts: [], devices: [] }));
+  const save = vi.fn(async (value: Config) => value);
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  const user = userEvent.setup();
+  render(
+    <SettingsPage
+      config={config}
+      operatorUrl={null}
+      baseUrl="https://router.test/v1"
+      save={save}
+      onSignOut={() => {}}
+    />,
+  );
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: /Default unkeyed policy/ }),
+    "office",
+  );
+  await user.click(screen.getByRole("tab", { name: "Billing" }));
+  await user.click(screen.getByRole("tab", { name: "Access" }));
+  expect(screen.getByText(/from None to Office/)).toBeVisible();
+  expect(
+    screen.getByText(/Apps without a key from 192\.0\.2\.0/),
+  ).toHaveTextContent("auto");
+  await user.click(
+    screen.getByRole("button", { name: "Save access settings" }),
+  );
+  expect(confirm).toHaveBeenCalledWith(expect.stringContaining("192.0.2.0/24"));
+  expect(save).not.toHaveBeenCalled();
+});
+
+it("offers idle reload before release notes and requires confirmation", async () => {
+  const calls = mockJsonFetch((call) => {
+    if (call.url === "/api/v1/reload")
+      return {
+        enabled: true,
+        pending: call.method === "POST",
+        generation: "first",
+      };
+    if (call.url === "/api/v1/updates")
+      return { notes: "Release details", current: "1.0" };
+    return { accounts: [], devices: [] };
+  });
+  const user = userEvent.setup();
+  render(
+    <SettingsPage
+      initialSection="Updates"
+      config={fixtureConfig()}
+      operatorUrl={null}
+      baseUrl="https://router.test/v1"
+      save={vi.fn()}
+      onSignOut={vi.fn()}
+    />,
+  );
+  const button = await screen.findByRole("button", { name: "Reload router" });
+  const notes = await screen.findByText("Release notes");
+  expect(
+    button.compareDocumentPosition(notes) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  await user.click(button);
+  expect(calls.some((call) => call.method === "POST")).toBe(false);
+  confirm.mockReturnValue(true);
+  await user.click(button);
+  expect(calls.filter((call) => call.method === "POST")).toHaveLength(1);
 });

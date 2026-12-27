@@ -23,6 +23,7 @@ from .accounts.limits import (
 )
 from .usage_principals import resolve as resolve_principal
 from .usage_principals import row as principal_row
+from .usage_report import CONSOLE_LABEL, CONSOLE_SOURCE
 from .accounts.principal import level_for
 from .discovery import DiscoveryService, Observation
 from .debug_capture import DebugBuffer
@@ -288,6 +289,9 @@ class Proxy:
         # Counting is unconditional. Enforcement stays in account levels; this
         # records whose tokens were spent so a report can exist before a limit.
         principal = resolve_principal(request)
+        if operator_test:
+            # A policy preview spends tokens independently of any app at this address.
+            principal.update(principal=CONSOLE_SOURCE, kind="console", label=CONSOLE_LABEL)
         principal_window = window_start(time.time(), REPORTING_WINDOW_SECONDS)
         await durable(self.store.begin_event, event)
         debug_buffer = None
@@ -382,6 +386,10 @@ class Proxy:
                     or source_key
                 )
                 caller_login = caller.get("source_login") or ""
+                if operator_test:
+                    source_key = CONSOLE_SOURCE
+                    caller_label = CONSOLE_LABEL
+                    caller_login = ""
                 caller_usage_row = (
                     source_key,
                     caller_label,

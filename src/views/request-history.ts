@@ -39,7 +39,7 @@ export function failureReason(job: Job): string {
   if (job.decision.error) return job.decision.error;
   // Rejected alternatives do not explain what happened to a selected model.
   if (job.model) return "";
-  return [...new Set(job.decision.rejections.map((item) => item.reason))]
+  return [...new Set(job.decision.rejections.map((item) => item.reason === "Engine is draining" ? "Engine paused for new requests" : item.reason))]
     .filter(Boolean)
     .join("; ");
 }

@@ -1,13 +1,5 @@
-import {
-  Check,
-  Cloud,
-  Copy,
-  HardDrive,
-  KeyRound,
-  Save,
-  Trash2,
-  X,
-} from "lucide-react";
+import { CopyValue } from "../CopyValue";
+import { Cloud, HardDrive, KeyRound, Save, Trash2, X } from "lucide-react";
 import { useState } from "react";
 import { post } from "../api";
 import {
@@ -18,7 +10,8 @@ import {
   Switch,
   toggle,
 } from "../components";
-import { requireUnchanged } from "../editor-state";
+import { useDraftGuard } from "../draftGuard";
+import { requireUnchanged, sameRecord } from "../editor-state";
 import type { Client, Config, EngineView } from "../types";
 
 type SaveConfig = (config: Config) => Promise<Config>;
@@ -42,10 +35,14 @@ export function ClientEditor({
     [key, setKey] = useState(""),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
-    [copied, setCopied] = useState(false);
+    [issuing, setIssuing] = useState(false);
   const [baseline, setBaseline] = useState(
     config.clients.find((c) => c.id === initial.id),
   );
+  const dirty = !sameRecord(draft, baseline ?? original);
+  useDraftGuard(dirty || busy || issuing || !!key);
+  const [issued, setIssued] = useState(false);
+  const hasKey = initial.has_key || issued;
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -55,9 +52,32 @@ export function ClientEditor({
         config.clients.find((c) => c.id === draft.id),
         "caller",
       );
+      if (draft.allow_network_auth && !draft.source_networks.length) {
+        throw new Error(
+          "Enter a source network or turn off shared network access.",
+        );
+      }
+      if (
+        draft.allow_network_auth &&
+        (!baseline?.allow_network_auth ||
+          !sameRecord(baseline.source_networks, draft.source_networks))
+      ) {
+        if (
+          !window.confirm(
+            "Allow requests without a key from " +
+              draft.source_networks.join(", ") +
+              " on this policy’s routes that accept shared access?",
+          )
+        )
+          return;
+      }
+      const clients = [...config.clients];
+      const index = clients.findIndex((c) => c.id === draft.id);
+      if (index === -1) clients.push(draft);
+      else clients[index] = draft;
       const saved = await save({
         ...config,
-        clients: [...config.clients.filter((c) => c.id !== draft.id), draft],
+        clients,
       });
       const savedClient = saved.clients.find((c) => c.id === draft.id)!;
       setBaseline(savedClient);
@@ -74,7 +94,7 @@ export function ClientEditor({
       <div className="detail-heading">
         <div>
           <p className="eyebrow">Caller permissions</p>
-          <h2>{initial.name || "New caller"}</h2>
+          <h2>{baseline?.name || "New permission policy"}</h2>
         </div>
         <div className="actions">
           <Switch
@@ -92,10 +112,10 @@ export function ClientEditor({
           </button>
         </div>
       </div>
-      <Field label="Caller name">
+      <Field label="Policy name">
         <input
           required
-          placeholder="Name this caller"
+          placeholder="Name this policy"
           value={draft.name}
           onChange={(e) => set({ ...draft, name: e.target.value })}
         />
@@ -209,43 +229,59 @@ export function ClientEditor({
           Caller key
         </h3>
         <p className="hint">
-          Add a key when this caller needs its own identity. Shared access stays
-          available according to Settings. Replacing this caller's key revokes
-          its previous key only.
+          Enter this key in the app’s API key field to use these permissions. A
+          policy name alone does not identify an app. Changes to this policy
+          affect every app using it.
+          {draft.source_networks.length > 0 &&
+            " This key works only from the listed source networks."}
         </p>
         {config.clients.some((c) => c.id === draft.id) ? (
           <button
             type="button"
+            disabled={busy || issuing || dirty}
             onClick={async () => {
+              if (
+                hasKey &&
+                !window.confirm(
+                  "Replace the key for " +
+                    draft.name +
+                    "? All apps using its current key will lose access until you update them.",
+                )
+              )
+                return;
+              setIssuing(true);
+              setError("");
               try {
                 const result = await post<{ key: string }>(
-                  `/api/v1/clients/${draft.id}/key`,
+                  `/api/v1/clients/${draft.id}/key?replace=${Boolean(hasKey)}`,
                 );
                 setKey(result.key);
-                setCopied(false);
+                setIssued(true);
               } catch (err) {
                 setError(String(err));
+              } finally {
+                setIssuing(false);
               }
             }}
           >
-            {initial.has_key ? "Replace caller key" : "Create caller key"}
+            {issuing
+              ? "Creating key…"
+              : hasKey
+                ? "Replace caller key"
+                : "Create caller key"}
           </button>
         ) : (
           <p className="hint">Save this caller to create its key.</p>
         )}
+        {dirty && (
+          <p className="hint">Save your changes before issuing a key.</p>
+        )}
         {key && (
           <div className="key-result">
             <p>Copy this key now. It is shown once.</p>
-            <code>{key}</code>
-            <button
-              type="button"
-              onClick={async () => {
-                await navigator.clipboard.writeText(key);
-                setCopied(true);
-              }}
-            >
-              {copied ? <Check size={14} /> : <Copy size={14} />}{" "}
-              {copied ? "Copied" : "Copy key"}
+            <CopyValue key={key} value={key} label="Copy key" />
+            <button type="button" onClick={() => setKey("")}>
+              I saved the key
             </button>
           </div>
         )}
@@ -287,11 +323,33 @@ export function ClientEditor({
         </p>
       )}
       <footer className="editor-footer">
-        <button type="button" className="danger text-button" onClick={onDelete}>
-          <Trash2 size={15} />
-          Remove caller
-        </button>
-        <button className="primary" disabled={busy}>
+        {baseline && (
+          <button
+            type="button"
+            className="danger text-button"
+            disabled={busy || issuing}
+            onClick={async () => {
+              if (
+                !window.confirm(
+                  "Remove " +
+                    baseline.name +
+                    "? Every app using this policy loses its permissions and current key.",
+                )
+              )
+                return;
+              setBusy(true);
+              try {
+                await onDelete();
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            <Trash2 size={15} />
+            Remove policy
+          </button>
+        )}
+        <button className="primary" disabled={busy || issuing}>
           <Save size={15} />
           {busy ? "Saving…" : "Save permissions"}
         </button>

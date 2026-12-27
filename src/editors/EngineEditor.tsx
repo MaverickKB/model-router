@@ -9,19 +9,32 @@ import {
   Select,
   toggle,
 } from "../components";
-import { requireUnchanged } from "../editor-state";
+import { useDraftGuard } from "../draftGuard";
+import { requireUnchanged, sameRecord } from "../editor-state";
 import type { Config, Engine, Model, State } from "../types";
-import { engineUrls } from "../engine-addresses";
+import { catalogHelp, engineUrls } from "../engine-addresses";
+
+function mappingRows(engine: Engine) {
+  const rows = [];
+  for (const [field, values] of Object.entries(engine.value_mappings)) {
+    for (const [from, to] of Object.entries(values)) {
+      rows.push({ field, from, to });
+    }
+  }
+  return rows;
+}
 
 type SaveConfig = (config: Config) => Promise<Config>;
 export function EngineEditor({
   initial,
+  hasCredential,
   models,
   config,
   save,
   onClose,
 }: {
   initial: Engine;
+  hasCredential?: boolean;
   models: Model[];
   config: Config;
   save: SaveConfig;
@@ -42,67 +55,111 @@ export function EngineEditor({
   );
   const [catalog, setCatalog] = useState(models);
   const [modelSearch, setModelSearch] = useState("");
-  const [mappings, setMappings] = useState(
-    Object.entries(initial.value_mappings).flatMap(([field, values]) =>
-      Object.entries(values).map(([from, to]) => ({ field, from, to })),
-    ),
-  );
+  const [mappings, setMappings] = useState(() => mappingRows(initial));
+  const original = baseline ?? initial;
+  const dirty =
+    Boolean(key) ||
+    !sameRecord(draft, original) ||
+    !sameRecord(mappings, mappingRows(original));
+  useDraftGuard(dirty);
+  const changedUrl = baseline && draft.base_url !== baseline.base_url;
+  function cancel() {
+    if (busy) return;
+    if (dirty && !window.confirm("Discard unsaved engine changes?")) return;
+    onClose();
+  }
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (busy) return;
+    if (
+      hasCredential &&
+      changedUrl &&
+      !window.confirm(
+        `The router will send the existing provider credential to ${draft.base_url} when checking this address. Continue only if this is the same trusted provider.`,
+      )
+    )
+      return;
+    if (
+      hasCredential &&
+      key &&
+      !window.confirm(
+        `Replace the saved credential for ${original.name}? All apps using this engine will use the new credential.`,
+      )
+    )
+      return;
+    if (
+      hasCredential &&
+      draft.credential_type !== original.credential_type &&
+      !key
+    ) {
+      setError("Enter the new credential when changing the credential type.");
+      return;
+    }
     setBusy(true);
     setError("");
+    let savedSettings = false;
     try {
       const value_mappings: Engine["value_mappings"] = {};
       for (const row of mappings) {
         if (row.field && row.from)
           (value_mappings[row.field] ??= {})[row.from] = row.to;
       }
-      requireUnchanged(
-        baseline,
-        config.engines.find((e) => e.id === draft.id),
-        "engine",
+      const index = config.engines.findIndex(
+        (engine) => engine.id === draft.id,
       );
-      const saved = await save({
-        ...config,
-        engines: [
-          ...config.engines.filter((e) => e.id !== draft.id),
-          {
-            ...draft,
-            value_mappings,
-            name_source:
-              baseline && draft.name !== baseline.name
-                ? "operator"
-                : draft.name_source,
-          },
-        ],
-      });
-      const savedEngine = saved.engines.find((e) => e.id === draft.id)!;
+      requireUnchanged(baseline, config.engines[index], "engine");
+      const updated = { ...draft, value_mappings };
+      if (baseline && draft.name !== baseline.name)
+        updated.name_source = "operator";
+      // Ordered routes can depend on the order of the saved engines.
+      const engines = [...config.engines];
+      if (index < 0) engines.push(updated);
+      else engines[index] = updated;
+      const saved = await save({ ...config, engines });
+      const savedEngine = saved.engines.find(
+        (engine) => engine.id === draft.id,
+      )!;
+      savedSettings = true;
       setBaseline(savedEngine);
       set(savedEngine);
-      if (key)
+      setMappings(mappingRows(savedEngine));
+      if (key) {
         await api(`/api/v1/engines/${draft.id}/credential`, {
           method: "PUT",
           body: JSON.stringify({ key, type: draft.credential_type }),
         });
-      await post(`/api/v1/engines/${draft.id}/refresh`);
-      if (draft.kind === "cloud" && draft.model_patterns.length === 0) {
-        const latest = await api<State>("/api/v1/state");
-        setCatalog(latest.engines.find((e) => e.id === draft.id)?.models || []);
-        setSelectingModels(true);
         setKey("");
+      } else if (sameRecord(baseline, savedEngine)) {
+        // Changed engines and credential updates already trigger a catalog probe.
+        await post(`/api/v1/engines/${draft.id}/refresh`);
+      }
+      const latest = await api<State>("/api/v1/state");
+      const view = latest.engines.find((engine) => engine.id === draft.id);
+      if (!view) throw new Error("Reopen the engine to verify its connection.");
+      if (view.error || view.status === "offline" || view.status === "stale") {
+        setSelectingModels(false);
+        setError(
+          `Settings saved. ${view.error || "No current model list"}. ${catalogHelp(view.error)}`,
+        );
+        return;
+      }
+      if (draft.kind === "cloud" && !draft.model_patterns.length) {
+        setCatalog(view.models);
+        setSelectingModels(true);
       } else {
         onClose();
       }
     } catch (err) {
-      setError(String(err instanceof Error ? err.message : err));
+      const message = err instanceof Error ? err.message : String(err);
+      setError(savedSettings ? `Engine settings saved. ${message}` : message);
     } finally {
       setBusy(false);
     }
   }
   if (selectingModels)
     return (
-      <Dialog title="Choose provider models" onClose={onClose}>
-        <form onSubmit={submit}>
+      <Dialog title="Choose provider models" onClose={cancel}>
+        <form onSubmit={submit} className="engine-editor" inert={busy}>
           <p className="hint">
             Choose the models this provider may serve. The catalog refreshes
             automatically; only matching models become routing candidates.
@@ -175,9 +232,9 @@ export function EngineEditor({
   return (
     <Dialog
       title={exists ? "Engine settings" : "Connect an engine"}
-      onClose={onClose}
+      onClose={cancel}
     >
-      <form onSubmit={submit}>
+      <form onSubmit={submit} className="engine-editor" inert={busy}>
         <div className="segmented">
           <button
             type="button"
@@ -225,78 +282,92 @@ export function EngineEditor({
         </Field>
         <Field
           label="Preferred URL"
-          hint="Use the API's OpenAI-compatible base URL. Changing it keeps the previous saved address as an alias."
+          hint="Enter the server’s API base URL, usually ending in /v1. Leave off /models and /chat/completions."
         >
           <input
             type="url"
             required
-            placeholder="https://provider.example/v1"
+            placeholder={
+              draft.kind === "local"
+                ? "http://server.example:8000/v1"
+                : "https://provider.example/v1"
+            }
             value={draft.base_url}
-            onChange={(e) =>
+            onChange={(e) => set({ ...draft, base_url: e.target.value })}
+          />
+        </Field>
+        {baseline && changedUrl && (
+          <Choice
+            checked={draft.aliases.includes(baseline.base_url)}
+            onClick={() =>
               set({
                 ...draft,
-                base_url: e.target.value,
-                aliases: [
-                  ...new Set([
-                    ...(draft.aliases || []),
-                    ...(baseline && draft.base_url === baseline.base_url
-                      ? [baseline.base_url]
-                      : []),
-                  ]),
-                ].filter((url) => url !== e.target.value),
+                aliases: toggle(draft.aliases, baseline.base_url),
               })
             }
-          />
-        </Field>
-        {!!draft.aliases?.length && (
-          <Field
-            label="Choose a saved address"
-            hint="The preferred address receives requests. Switching keeps the other addresses as aliases."
           >
-            <Select
-              value={draft.base_url}
-              onChange={(base_url) =>
-                set({
-                  ...draft,
-                  base_url,
-                  aliases: engineUrls(draft).filter((url) => url !== base_url),
-                })
-              }
-            >
-              {engineUrls(draft).map((url) => (
-                <option key={url}>{url}</option>
-              ))}
-            </Select>
-          </Field>
+            Keep {baseline.base_url} as another address for this API
+          </Choice>
         )}
-        <Field
-          label="Other addresses for this API"
-          hint="Saved aliases prevent duplicate engines on rediscovery. Include only URLs serving this same complete API."
-        >
-          <ListInput
-            values={draft.aliases || []}
-            onValues={(aliases) => set({ ...draft, aliases })}
-            placeholder="Additional LAN, VPN or DNS URLs"
-          />
-        </Field>
-        <Field
-          label={
-            exists
-              ? "Replace provider credential (optional)"
-              : "Provider credential (if required)"
-          }
-          hint="Stored on the router. Never shared with callers."
-        >
+        <details className="advanced" open={!!baseline?.aliases.length}>
+          <summary>Other addresses for the same server</summary>
+          {baseline && !!baseline.aliases.length && (
+            <Field
+              label="Choose a saved address"
+              hint="Switching keeps the previous address. To correct a mistake, type the new URL above."
+            >
+              <Select
+                value={draft.base_url}
+                onChange={(base_url) => {
+                  const aliases = new Set(draft.aliases);
+                  aliases.add(baseline.base_url);
+                  aliases.delete(base_url);
+                  set({ ...draft, base_url, aliases: [...aliases] });
+                }}
+              >
+                {!engineUrls(baseline).includes(draft.base_url) && (
+                  <option>{draft.base_url}</option>
+                )}
+                {engineUrls(baseline).map((url) => (
+                  <option key={url}>{url}</option>
+                ))}
+              </Select>
+            </Field>
+          )}
+          <Field
+            label="Other addresses for this API"
+            hint="Saved aliases prevent duplicate engines on rediscovery. Include only URLs serving this same complete API."
+          >
+            <ListInput
+              values={draft.aliases || []}
+              onValues={(aliases) => set({ ...draft, aliases })}
+              placeholder="Additional LAN, VPN or DNS URLs"
+            />
+          </Field>
+        </details>
+        <Field label="Credential type">
           <Select
             value={draft.credential_type}
             onChange={(value) =>
-              set({ ...draft, credential_type: value as Engine["credential_type"] })
+              set({
+                ...draft,
+                credential_type: value as Engine["credential_type"],
+              })
             }
           >
             <option value="static">API key</option>
             <option value="xai_oauth">xAI / Grok OAuth</option>
             <option value="codex_oauth">Codex OAuth</option>
           </Select>
+        </Field>
+        <Field
+          label={
+            hasCredential
+              ? "Replace provider credential (optional)"
+              : "Provider credential (if required)"
+          }
+          hint="Use the model server’s own credential. Leave blank for a server with no authentication."
+        >
           <input
             type="password"
             autoComplete="new-password"
@@ -304,7 +375,7 @@ export function EngineEditor({
             onChange={(e) => setKey(e.target.value)}
             placeholder={
               draft.credential_type === "static"
-                ? exists
+                ? hasCredential
                   ? "Leave blank to keep the saved key"
                   : "Provider API key"
                 : "OAuth refresh token"
@@ -441,9 +512,8 @@ export function EngineEditor({
           <details className="advanced">
             <summary>Individual models</summary>
             <p className="hint">
-              Override a model's capabilities. Whether a model is routable is
-              read from the host's own catalog and this engine's model patterns,
-              so there is no operator switch to hide one.
+              These models come from the server. Override capabilities here. The
+              engine card shows availability for new requests.
             </p>
             {models.map((m) => {
               const settings = draft.model_settings[m.id] || {
@@ -455,7 +525,9 @@ export function EngineEditor({
                   <div>
                     <strong>{m.id}</strong>
                     <span className="tag">
-                      {m.enabled === false ? "Not routable" : "Routable"}
+                      {m.enabled === false
+                        ? "Excluded or unavailable"
+                        : "Listed"}
                     </span>
                   </div>
                   <div className="choice-line">
@@ -578,7 +650,12 @@ export function EngineEditor({
           </p>
         )}
         <footer>
-          <button type="button" className="subtle" onClick={onClose}>
+          <button
+            type="button"
+            className="subtle"
+            onClick={cancel}
+            disabled={busy}
+          >
             Cancel
           </button>
           <button className="primary" disabled={busy}>

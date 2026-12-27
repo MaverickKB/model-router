@@ -418,3 +418,45 @@ def test_a_fallback_row_with_a_person_login_groups_by_login(tmp_path):
     assert row["id"] == "login:alex@example.com"
     assert row["basis"] == "login"
     assert row["account_ranges"] is None
+
+
+@pytest.mark.asyncio
+async def test_policy_test_and_app_at_same_address_have_separate_usage(tmp_path):
+    app, store, policy = router(tmp_path)
+    await ready(app)
+    async with operator_client(app) as http:
+        preview = await http.post(
+            "/api/v1/try-route",
+            headers={"Origin": "http://127.0.0.1:8680"},
+            json={"client_id": policy.id, "route": "auto"},
+        )
+        assert preview.status_code == 200
+        assert (await chat(app, "127.0.0.1")).status_code == 200
+        summary = (await http.get("/api/v1/usage/summary")).json()
+        personal = (await http.get("/api/v1/usage/me")).json()
+    rows = {row["basis"]: row for row in summary["callers"]}
+    assert rows["console"]["name"] == "Console tests"
+    assert rows["console"]["day"]["requests"] == 1
+    assert rows["address"]["day"]["requests"] == 1
+    assert summary["totals"]["day"]["total_tokens"] == 2 * USAGE["total_tokens"]
+    assert personal["ranges"]["day"]["requests"] == 1
+    assert summary["models"][0]["day"]["requests"] == 2
+    assert summary["models"][0]["priced"] is False
+
+
+def test_summary_flags_only_matching_model_prices(tmp_path):
+    store = Store(str(tmp_path))
+    now = time.time()
+    today = window_start(now, REPORTING_WINDOW_SECONDS)
+    for model in ("chat-small", "unknown-model"):
+        store.record_model_usage(
+            "addr:192.0.2.10", "addr:192.0.2.10", model, today,
+            REPORTING_WINDOW_SECONDS, 10, 5, 0,
+        )
+    config = Configuration(
+        pricing=[ModelPrice(model_pattern="chat-*", prompt_per_million=1,
+                            completion_per_million=2)]
+    )
+    summary = caller_report(store, config, now)
+    prices = {row["model"]: row["priced"] for row in summary["models"]}
+    assert prices == {"chat-small": True, "unknown-model": False}

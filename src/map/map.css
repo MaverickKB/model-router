@@ -460,3 +460,129 @@
 .map-access-context small {
   color: #959fa5;
 }
+
+.routes-mode {
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+.routes-mode button[aria-pressed="true"] {
+  color: var(--green);
+  border-color: #a5de1570;
+  background: #20251a;
+}
+.route-access {
+  border: 1px solid #ffffff1a;
+  border-radius: 10px;
+  margin-bottom: 20px;
+  padding: 16px;
+  background: #141617;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.route-access .ready {
+  color: var(--green);
+}
+.route-access .blocked {
+  color: #efbb66;
+}
+.route-access .hint,
+.routes-map .hint,
+.route-access .inline-control button,
+.route-choices .select-wrap select {
+  font-size: 13px;
+}
+.route-choices {
+  display: flex;
+  gap: 12px;
+}
+.route-choices label {
+  min-width: 0;
+  font-size: 13px;
+  color: #bec3c6;
+  flex: 1;
+}
+.route-choices label:has(select[aria-label="Observed app"]) {
+  flex: 2;
+}
+.route-choices label > * {
+  margin-top: 5px;
+}
+.route-choices input {
+  font-size: 13px;
+}
+.route-access .trial-result {
+  margin-top: 0;
+}
+.map-jobs.live-paths {
+  margin: 12px 0;
+}
+.live-paths button {
+  flex-wrap: wrap;
+  text-align: left;
+  justify-content: flex-start;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.routes-map .map-status,
+.routes-map .map-node small,
+.routes-map .map-legend,
+.routes-map .map-address {
+  font-size: 12px;
+}
+.routes-map .map-node small {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.routes-map .map-node strong,
+.routes-map .map-intro p {
+  font-size: 13px;
+}
+.route-editor {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 780px) {
+  .map-legend,
+  .route-map-board > svg {
+    display: none;
+  }
+  .map-intro {
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+  }
+  .route-choices,
+  .route-map-board,
+  .live-paths button {
+    flex-direction: column;
+    min-width: 0;
+  }
+  .live-paths button {
+    align-items: flex-start;
+    width: 100%;
+    padding: 13px;
+  }
+  .map-column {
+    width: 100%;
+  }
+  .map-column h3 {
+    height: auto;
+    margin: 14px 0;
+  }
+  .map-node {
+    height: auto;
+    margin-bottom: 8px;
+  }
+  .map-node .icon-button {
+    width: 44px;
+    min-height: 44px;
+  }
+  .route-editor .detail-heading,
+  .route-editor .editor-footer {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+}

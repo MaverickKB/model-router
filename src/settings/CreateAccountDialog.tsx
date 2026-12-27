@@ -1,3 +1,4 @@
+import { useDraftGuard } from "../draftGuard";
 import { useState } from "react";
 import { post } from "../api";
 import { Dialog, Field, Select } from "../components";
@@ -25,6 +26,13 @@ export function CreateAccountDialog({
     account: AccountSummary;
     activation: ActivationLink;
   } | null>(null);
+  const changed =
+    !result && (!!username || !!name || levelId !== (levels[0]?.id || ""));
+  useDraftGuard(changed);
+  function close() {
+    if (busy) return;
+    if (!changed || window.confirm("Discard the new account draft?")) onClose();
+  }
   if (result)
     return (
       <ActivationDialog
@@ -36,7 +44,7 @@ export function CreateAccountDialog({
       />
     );
   return (
-    <Dialog title="Add account" onClose={onClose}>
+    <Dialog title="Add account" onClose={close}>
       <form
         onSubmit={async (event) => {
           event.preventDefault();
@@ -94,7 +102,7 @@ export function CreateAccountDialog({
           </p>
         )}
         <footer>
-          <button type="button" onClick={onClose}>
+          <button type="button" onClick={close} disabled={busy}>
             Cancel
           </button>
           <button className="primary" disabled={busy || !levelId}>

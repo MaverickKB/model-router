@@ -114,6 +114,7 @@ class Store:
             CREATE TABLE IF NOT EXISTS operator_sessions (digest TEXT PRIMARY KEY, expires REAL NOT NULL);
             CREATE TABLE IF NOT EXISTS operator_identity (id INTEGER PRIMARY KEY, verifier TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS installation (id INTEGER PRIMARY KEY CHECK (id=1), setup_complete INTEGER NOT NULL CHECK (setup_complete IN (0,1)));
+            CREATE TABLE IF NOT EXISTS first_app_request (id INTEGER PRIMARY KEY CHECK(id=1));
             CREATE TABLE IF NOT EXISTS callers (id TEXT PRIMARY KEY, seen REAL NOT NULL, body TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS caller_source_names (source_key TEXT PRIMARY KEY, name TEXT NOT NULL, updated REAL NOT NULL);
             CREATE TABLE IF NOT EXISTS events (id TEXT PRIMARY KEY, ts REAL NOT NULL, body TEXT NOT NULL);
@@ -226,6 +227,21 @@ class Store:
                 "SELECT setup_complete FROM installation WHERE id=1"
             ).fetchone()[0]
         )
+        # A configuration save closes bootstrap access. App onboarding has
+        # separate evidence and must never extend that access window.
+        self.app_verified = bool(self.db.execute("SELECT 1 FROM first_app_request").fetchone())
+        if not self.app_verified:
+            existing = self.db.execute("""
+                SELECT 1 FROM events
+                WHERE json_extract(body, '$.status') = 'completed'
+                  AND json_extract(body, '$.caller.identity_basis') != 'operator_test'
+                  AND json_extract(body, '$.http_status') BETWEEN 200 AND 299
+                LIMIT 1
+            """).fetchone()
+            if existing:
+                self.db.execute("INSERT OR IGNORE INTO first_app_request VALUES (1)")
+                self.db.commit()
+                self.app_verified = True
         self._migrate_callers()
         self.backfill_caller_usage()
         self.publish_discovery_policy()
@@ -488,6 +504,26 @@ class Store:
                 self._secrets.pop(engine_id, None)
             self.db.commit()
 
+    def issue_policy_key(self, client_id: str, replace: bool) -> str:
+        """Check ownership and replace credentials together, after key generation."""
+        key = "mr_" + secrets.token_urlsafe(32)
+        lookup = self.cipher.lookup(key)
+        verifier = digest(key)
+        with self.lock:
+            if not any(c.id == client_id for c in self._config.clients):
+                raise Conflict("This permission policy was removed. Refresh and choose another.")
+            if self.has_key(client_id) and not replace:
+                raise Conflict("A key already exists. Review this policy before replacing it.")
+            with self.db:
+                self.db.execute("DELETE FROM client_credentials WHERE client_id=?", (client_id,))
+                self.db.execute("DELETE FROM client_keys WHERE client_id=?", (client_id,))
+                self.db.execute(
+                    "INSERT INTO client_credentials VALUES (?, ?, ?)",
+                    (lookup, verifier, client_id),
+                )
+            self._key_owners.add(client_id)
+        return key
+
     def issue_key(self, client_id: str) -> str:
         key = "mr_" + secrets.token_urlsafe(32)
         self.add_key(client_id, key)
@@ -607,7 +643,19 @@ class Store:
                 f"DELETE FROM events WHERE ts < ? AND NOT COALESCE(({ACTIVE_EVENT_SQL}), 0)",
                 (time.time() - 7 * 86400,),
             )
+            caller = event.get("caller") or {}
+            verified = (
+                not self.app_verified
+                and event.get("status") == "completed"
+                and 200 <= (event.get("http_status") or 0) < 300
+                and caller.get("identity_basis")
+                and caller["identity_basis"] != "operator_test"
+            )
+            if verified:
+                self.db.execute("INSERT OR IGNORE INTO first_app_request VALUES (1)")
             self.db.commit()
+            if verified:
+                self.app_verified = True
 
     def events_since(self, since: float) -> list[dict]:
         """Request history from ``since`` onward, oldest first, as recorded."""

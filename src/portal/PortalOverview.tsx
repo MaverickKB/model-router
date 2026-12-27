@@ -1,5 +1,6 @@
-import { Check, Copy, KeyRound } from "lucide-react";
-import { useState } from "react";
+import { CopyValue } from "../CopyValue";
+import { KeyRound } from "lucide-react";
+
 import type { PortalMe } from "./types";
 import { UsageMeter } from "./UsageMeter";
 
@@ -10,7 +11,6 @@ export function PortalOverview({
   me: PortalMe;
   onKeys: () => void;
 }) {
-  const [copied, setCopied] = useState(false);
   const level = me.level;
   return (
     <section className="portal-page">
@@ -72,20 +72,11 @@ export function PortalOverview({
           Point any OpenAI-compatible client at this address with one of your
           keys.
         </p>
-        <div className="copy-field">
-          <code>{me.base_url}</code>
-          <button
-            type="button"
-            className="subtle"
-            onClick={async () => {
-              await navigator.clipboard.writeText(me.base_url);
-              setCopied(true);
-            }}
-          >
-            {copied ? <Check size={14} /> : <Copy size={14} />}
-            {copied ? "Copied" : "Copy"}
-          </button>
-        </div>
+        <CopyValue
+          key={me.base_url}
+          value={me.base_url}
+          label="Copy base URL"
+        />
         <button className="primary portal-cta" onClick={onKeys}>
           <KeyRound size={16} />
           {me.keys.length ? "Manage API keys" : "Create your first API key"}

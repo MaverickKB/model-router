@@ -1,3 +1,4 @@
+import { useDraftGuard } from "../draftGuard";
 import { KeyRound, Link2, MonitorSmartphone, Save, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, post } from "../api";
@@ -36,6 +37,13 @@ export function AccountDetail({
   const [link, setLink] = useState<ActivationLink | null>(null);
   const [confirming, setConfirming] = useState(false);
   const account = detail?.account ?? initial;
+  const changed = name !== account.name || levelId !== account.level_id;
+  useDraftGuard(changed);
+  function close() {
+    if (busy) return;
+    if (!changed || window.confirm("Discard changes to this account?"))
+      onClose();
+  }
   const pending = account.status === "pending";
   const suspended = account.status === "suspended";
   const load = useCallback(async () => {
@@ -76,7 +84,7 @@ export function AccountDetail({
   }
   const windows = detail?.usage_windows ?? [];
   return (
-    <Dialog title={account.name} onClose={onClose} wide>
+    <Dialog title={account.name} onClose={close} wide>
       <div className="dialog-body account-detail">
         <p>
           {account.username} · {account.status} · Created{" "}
@@ -132,11 +140,18 @@ export function AccountDetail({
             label="Account enabled"
             checked={account.status === "active"}
             disabled={pending || busy}
-            onChange={() =>
+            onChange={() => {
+              if (
+                !suspended &&
+                !window.confirm(
+                  `Suspend ${account.name}? They will be signed out and their keys refused.`,
+                )
+              )
+                return;
               void run(() =>
                 put({ status: suspended ? "active" : "suspended" }),
-              )
-            }
+              );
+            }}
           />
         </div>
         <section className="permission-group">
@@ -154,11 +169,18 @@ export function AccountDetail({
           <button
             type="button"
             disabled={busy || suspended}
-            onClick={() =>
+            onClick={() => {
+              if (
+                account.activation_pending &&
+                !window.confirm(
+                  `Replace the outstanding link for ${account.name}? The previous link will stop working.`,
+                )
+              )
+                return;
               void run(async () =>
                 setLink(await post<ActivationLink>(`${base}/activation`)),
-              )
-            }
+              );
+            }}
           >
             {pending ? "Issue activation link" : "Issue password-reset link"}
           </button>
@@ -223,11 +245,17 @@ export function AccountDetail({
                       type="button"
                       disabled={busy}
                       aria-label={`Revoke key ${key.name}`}
-                      onClick={() =>
+                      onClick={() => {
+                        if (
+                          !window.confirm(
+                            `Revoke “${key.name}” for ${account.name}? Apps using this key will lose access immediately.`,
+                          )
+                        )
+                          return;
                         void run(() =>
                           api(`${base}/keys/${key.id}`, { method: "DELETE" }),
-                        )
-                      }
+                        );
+                      }}
                     >
                       Revoke
                     </button>
@@ -289,13 +317,19 @@ export function AccountDetail({
                       type="button"
                       disabled={busy}
                       aria-label={`Remove device ${device.name}`}
-                      onClick={() =>
+                      onClick={() => {
+                        if (
+                          !window.confirm(
+                            `Remove ${device.name} (${device.address}) from ${account.name}? This address will lose device access.`,
+                          )
+                        )
+                          return;
                         void run(() =>
                           api(`/api/v1/devices/${device.id}`, {
                             method: "DELETE",
                           }),
-                        )
-                      }
+                        );
+                      }}
                     >
                       Remove
                     </button>

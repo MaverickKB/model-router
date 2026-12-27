@@ -1,4 +1,5 @@
-import { Check, Copy, Plus } from "lucide-react";
+import { CopyValue } from "../CopyValue";
+import { Plus } from "lucide-react";
 import { useState } from "react";
 import { api, post } from "../api";
 import { dateLabel } from "./format";
@@ -18,7 +19,6 @@ export function PortalKeys({
   const [issued, setIssued] = useState<{ key: string; name: string } | null>(
     null,
   );
-  const [copied, setCopied] = useState(false);
   const [confirming, setConfirming] = useState<PortalKey | null>(null);
   const snippet = issued
     ? `OPENAI_BASE_URL=${me.base_url}\nOPENAI_API_KEY=${issued.key}`
@@ -56,7 +56,7 @@ export function PortalKeys({
               record: PortalKey;
             }>("/api/v1/portal/keys", { name: name.trim() });
             setIssued({ key: result.key, name: result.record.name });
-            setCopied(false);
+
             setName("");
           });
         }}
@@ -82,17 +82,7 @@ export function PortalKeys({
             Copy the key for <strong>{issued.name}</strong> now. It is shown
             once.
           </p>
-          <code>{issued.key}</code>
-          <button
-            type="button"
-            onClick={async () => {
-              await navigator.clipboard.writeText(issued.key);
-              setCopied(true);
-            }}
-          >
-            {copied ? <Check size={14} /> : <Copy size={14} />}
-            {copied ? "Copied" : "Copy key"}
-          </button>
+          <CopyValue key={issued.key} value={issued.key} label="Copy key" />
           <pre className="portal-snippet">{snippet}</pre>
         </div>
       )}

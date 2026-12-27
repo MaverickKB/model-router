@@ -53,6 +53,12 @@ export function DebugPanel() {
   }, []);
 
   async function startCapture() {
+    if (
+      !window.confirm(
+        "Start debug capture for incoming requests? Selected data may include private prompts and responses.",
+      )
+    )
+      return;
     setBusy(true);
     try {
       await post("/api/v1/debug/start", {
@@ -83,6 +89,12 @@ export function DebugPanel() {
   }
 
   async function purgeCapture() {
+    if (
+      !window.confirm(
+        "Stop any active capture and delete all captured entries? This cannot be undone.",
+      )
+    )
+      return;
     setBusy(true);
     try {
       await post("/api/v1/debug/purge");
@@ -126,7 +138,7 @@ export function DebugPanel() {
   const active = status?.active === true;
   const session = status?.session ?? null;
   const lastSession = status?.last_session ?? null;
-  let statusText = "Capture is off.";
+  let statusText = status ? "Off" : "Checking capture status…";
   if (active && session && status) {
     statusText =
       "Capturing until " +
@@ -157,162 +169,157 @@ export function DebugPanel() {
 
   return (
     <section className="paper traffic-debug">
-      <div className="debug-head">
-        <div>
-          <h2>Debug capture</h2>
-          <p className="debug-status">{statusText}</p>
-        </div>
-        {status && (
-          <span className={`traffic-status ${active ? "running" : "completed"}`}>
-            {active ? "capturing" : "off"}
-          </span>
-        )}
-      </div>
-
       {error && (
         <p className="error" role="alert">
           {error}
         </p>
       )}
-
-      <div className="debug-controls">
-        <label>
-          <span>Window (minutes)</span>
-          <input
-            type="number"
-            min={1}
-            max={60}
-            value={ttlMinutes}
-            onChange={(event) => setTtlMinutes(Number(event.target.value))}
-            disabled={active || busy}
-          />
-        </label>
-        <label>
-          <span>Storage cap (MB)</span>
-          <input
-            type="number"
-            min={1}
-            max={500}
-            value={maxMegabytes}
-            onChange={(event) => setMaxMegabytes(Number(event.target.value))}
-            disabled={active || busy}
-          />
-        </label>
-        <button
-          className="primary"
-          onClick={() => void startCapture()}
-          disabled={active || busy || scopes.length === 0}
-        >
-          Start capture
-        </button>
-        <button onClick={() => void stopCapture()} disabled={!active || busy}>
-          Stop
-        </button>
-        <button
-          onClick={() => void purgeCapture()}
-          disabled={busy || (status?.entries ?? 0) === 0}
-        >
-          Purge
-        </button>
-      </div>
-
-      <div className="debug-scopes">
-        {SCOPES.map((scope) => (
-          <label key={scope.id}>
+      <details>
+        <summary>
+          Advanced · Debug capture{" "}
+          <span className={active ? "traffic-status running" : "debug-status"}>
+            {statusText}
+          </span>
+        </summary>
+        <div className="debug-controls">
+          <label>
+            <span>Window (minutes)</span>
             <input
-              type="checkbox"
-              checked={scopes.includes(scope.id)}
-              onChange={() => toggleScope(scope.id)}
+              type="number"
+              min={1}
+              max={60}
+              value={ttlMinutes}
+              onChange={(event) => setTtlMinutes(Number(event.target.value))}
               disabled={active || busy}
             />
-            <span>{scope.label}</span>
           </label>
-        ))}
-      </div>
+          <label>
+            <span>Storage cap (MB)</span>
+            <input
+              type="number"
+              min={1}
+              max={500}
+              value={maxMegabytes}
+              onChange={(event) => setMaxMegabytes(Number(event.target.value))}
+              disabled={active || busy}
+            />
+          </label>
+          <button
+            className="primary"
+            onClick={() => void startCapture()}
+            disabled={!status || active || busy || scopes.length === 0}
+          >
+            Start capture
+          </button>
+          <button onClick={() => void stopCapture()} disabled={!active || busy}>
+            Stop
+          </button>
+          <button
+            onClick={() => void purgeCapture()}
+            disabled={busy || (status?.entries ?? 0) === 0}
+          >
+            Purge
+          </button>
+        </div>
 
-      <p className="debug-warning">
-        Captured payloads may contain sensitive prompt content. Capture is off
-        by default, stops at the time or size limit, and redacts credential
-        headers and known credential fields.
-      </p>
+        <div className="debug-scopes">
+          {SCOPES.map((scope) => (
+            <label key={scope.id}>
+              <input
+                type="checkbox"
+                checked={scopes.includes(scope.id)}
+                onChange={() => toggleScope(scope.id)}
+                disabled={active || busy}
+              />
+              <span>{scope.label}</span>
+            </label>
+          ))}
+        </div>
 
-      <div className="debug-entries">
-        <h3>Captured entries</h3>
-        {entries.items.length === 0 && (
-          <p className="hint">No entries captured in this window.</p>
-        )}
-        {entries.items.length > 0 && (
-          <table>
-            <thead>
-              <tr>
-                <th>Time</th>
-                <th>Direction</th>
-                <th>Request</th>
-                <th>Bytes</th>
-                <th>Preview</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {entries.items.map((entry) => (
-                <tr key={entry.id}>
-                  <td>{new Date(entry.ts * 1000).toLocaleTimeString()}</td>
-                  <td>{entry.direction}</td>
-                  <td>
-                    {entry.request_id ? entry.request_id.slice(0, 8) : ""}
-                  </td>
-                  <td>{formatBytes(entry.body_bytes)}</td>
-                  <td className="debug-preview">
-                    {entry.body_preview}
-                    {entry.truncated ? " (truncated)" : ""}
-                  </td>
-                  <td>
-                    <button
-                      className="subtle"
-                      onClick={() => void viewEntry(entry.id)}
-                    >
-                      View
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
+        <p className="debug-warning">
+          Captured payloads may contain sensitive prompt content. Capture is off
+          by default, stops at the time or size limit, and redacts credential
+          headers and known credential fields.
+        </p>
 
-      {detail && (
-        <section className="debug-detail paper">
-          <div className="debug-detail-head">
-            <strong>
-              Entry {detail.id} · {detail.direction}
-            </strong>
-            <button className="subtle" onClick={() => setDetail(null)}>
-              Close
-            </button>
-          </div>
-          <table className="debug-headers">
-            <tbody>
-              {Object.keys(detail.headers).length === 0 && (
+        <div className="debug-entries">
+          <h3>Captured entries</h3>
+          {entries.items.length === 0 && (
+            <p className="hint">No entries captured in this window.</p>
+          )}
+          {entries.items.length > 0 && (
+            <table>
+              <thead>
                 <tr>
-                  <td>Headers</td>
-                  <td>Not captured</td>
+                  <th>Time</th>
+                  <th>Direction</th>
+                  <th>Request</th>
+                  <th>Bytes</th>
+                  <th>Preview</th>
+                  <th></th>
                 </tr>
-              )}
-              {Object.keys(detail.headers).map((key) => (
-                <tr key={key}>
-                  <td>{key}</td>
-                  <td>{detail.headers[key]}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <pre>{detail.body || "(empty body)"}</pre>
-          {detail.truncated ? (
-            <p className="hint">Body was truncated at the capture limit.</p>
-          ) : null}
-        </section>
-      )}
+              </thead>
+              <tbody>
+                {entries.items.map((entry) => (
+                  <tr key={entry.id}>
+                    <td>{new Date(entry.ts * 1000).toLocaleTimeString()}</td>
+                    <td>{entry.direction}</td>
+                    <td>
+                      {entry.request_id ? entry.request_id.slice(0, 8) : ""}
+                    </td>
+                    <td>{formatBytes(entry.body_bytes)}</td>
+                    <td className="debug-preview">
+                      {entry.body_preview}
+                      {entry.truncated ? " (truncated)" : ""}
+                    </td>
+                    <td>
+                      <button
+                        className="subtle"
+                        onClick={() => void viewEntry(entry.id)}
+                      >
+                        View
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+
+        {detail && (
+          <section className="debug-detail paper">
+            <div className="debug-detail-head">
+              <strong>
+                Entry {detail.id} · {detail.direction}
+              </strong>
+              <button className="subtle" onClick={() => setDetail(null)}>
+                Close
+              </button>
+            </div>
+            <table className="debug-headers">
+              <tbody>
+                {Object.keys(detail.headers).length === 0 && (
+                  <tr>
+                    <td>Headers</td>
+                    <td>Not captured</td>
+                  </tr>
+                )}
+                {Object.keys(detail.headers).map((key) => (
+                  <tr key={key}>
+                    <td>{key}</td>
+                    <td>{detail.headers[key]}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <pre>{detail.body || "(empty body)"}</pre>
+            {detail.truncated ? (
+              <p className="hint">Body was truncated at the capture limit.</p>
+            ) : null}
+          </section>
+        )}
+      </details>
     </section>
   );
 }

@@ -16,6 +16,9 @@ export interface NetworkService {
   detail: string;
   checked_at: number;
   catalog_tracked?: boolean;
+  engine_id?: string;
+  engine_name?: string;
+  catalog_status?: string;
 }
 export interface NetworkHost {
   address: string;

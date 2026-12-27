@@ -1,3 +1,4 @@
+import { useDraftGuard } from "../draftGuard";
 import { Check, Plus, Save } from "lucide-react";
 import { useState } from "react";
 import { Field, Switch } from "../components";
@@ -98,6 +99,7 @@ export function AccountsSettings({
   const [level, setLevel] = useState<AccountLevel | null>(null);
   const { accounts, reload, error: accountsError } = useAccounts();
   const changed = !sameRecord(baseline, draft);
+  useDraftGuard(changed);
   const inUse = (value: AccountLevel) =>
     levelsInUse[value.id] ??
     accounts.filter((a) => a.level_id === value.id).length;
@@ -117,6 +119,23 @@ export function AccountsSettings({
           setError("");
           try {
             requireUnchanged(baseline, config.accounts, "account settings");
+            if (
+              !draft.enabled &&
+              baseline.enabled &&
+              !window.confirm(
+                "Turn off user accounts? Portal access and user keys will stop working.",
+              )
+            )
+              return;
+            if (
+              draft.enabled &&
+              draft.device_registration_enabled &&
+              (!baseline.enabled || !baseline.device_registration_enabled) &&
+              !window.confirm(
+                "Allow registered addresses to use their account without an API key? Anyone sharing an address could use that account.",
+              )
+            )
+              return;
             const result = await save({ ...config, accounts: { ...draft } });
             setDraft(result.accounts);
             setBaseline(result.accounts);

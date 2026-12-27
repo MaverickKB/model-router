@@ -1,8 +1,12 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { fixtureConfig } from "./test-fixtures";
+
+beforeEach(() => {
+  history.replaceState(null, "", "/");
+});
 
 function jsonResponse(body: unknown) {
   return new Response(JSON.stringify(body), {

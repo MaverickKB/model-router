@@ -15,6 +15,8 @@ from .schema import Configuration, ModelPrice
 from .store import Store
 
 RANGE_NAMES = ("day", "week", "month", "all_time")
+CONSOLE_SOURCE = "console:operator_test"
+CONSOLE_LABEL = "Console tests"
 
 
 def price_for(config: Configuration, model: str) -> ModelPrice | None:
@@ -179,6 +181,14 @@ def caller_identities(store: Store) -> dict:
 
 def fallback_identity(entry: dict) -> dict:
     """A usage row whose caller record has aged out keeps its own row."""
+    if entry["source_key"] == CONSOLE_SOURCE:
+        return identity_record(
+            group=CONSOLE_SOURCE,
+            name=CONSOLE_LABEL,
+            basis="console",
+            address="",
+            login="",
+        )
     login = entry.get("login") or ""
     person = friendly_login(login)
     if person:
@@ -291,6 +301,8 @@ def caller_report(store: Store, config: Configuration, now: float) -> dict:
         key=lambda entry: (-entry["all_time"]["total_tokens"], entry["name"])
     )
     total_models = store.model_usage_ranges(now)
+    for entry in total_models:
+        entry["priced"] = price_for(config, entry["model"]) is not None
     return {
         "generated_at": now,
         "accounting_since": usage["accounting_since"],

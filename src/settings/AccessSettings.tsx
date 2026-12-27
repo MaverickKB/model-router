@@ -1,3 +1,6 @@
+import { CopyValue } from "../CopyValue";
+import { AccessPreview, sharingDescription } from "./ChangePreview";
+import { canLeave, useDraftGuard } from "../draftGuard";
 import { Check, KeyRound, Save } from "lucide-react";
 import { useState } from "react";
 import { post } from "../api";
@@ -26,6 +29,7 @@ export function AccessSettings({
   const [busy, setBusy] = useState(false);
   const [newKey, setNewKey] = useState("");
   const changed = !sameRecord(baseline, draft);
+  useDraftGuard(changed || !!newKey);
   return (
     <section aria-labelledby="access-heading" className="access-settings">
       <SavedAccess config={config} operatorUrl={operatorUrl} />
@@ -41,11 +45,28 @@ export function AccessSettings({
           setBusy(true);
           setError("");
           try {
-            requireUnchanged(
-              baseline,
-              config.security,
-              "access settings",
-            );
+            requireUnchanged(baseline, config.security, "access settings");
+            if (
+              !draft.operator_auth_enabled &&
+              (baseline.operator_auth_enabled ||
+                !sameRecord(
+                  baseline.operator_networks,
+                  draft.operator_networks,
+                )) &&
+              draft.operator_networks.length &&
+              !window.confirm(
+                `Allow management without an operator key from ${draft.operator_networks.join(", ")}? This includes changing credentials and permissions.`,
+              )
+            )
+              return;
+            if (
+              draft.anonymous_client_id !== baseline.anonymous_client_id &&
+              !window.confirm(
+                sharingDescription(config, draft.anonymous_client_id) +
+                  " Change shared access?",
+              )
+            )
+              return;
             const security = { ...draft };
             const result = await save({
               ...config,
@@ -66,7 +87,7 @@ export function AccessSettings({
             <strong>Operator sign-in</strong>
             <p>
               {draft.operator_auth_enabled
-                ? "Sign in once to manage the router. This browser stays signed in across restarts."
+                ? "This browser stays signed in across restarts. If a key is created on first save, find operator-bootstrap.key in the router’s state directory before signing out."
                 : "Trusted addresses can manage the router without signing in."}
             </p>
           </div>
@@ -96,7 +117,7 @@ export function AccessSettings({
         )}
         <Field
           label="Default unkeyed policy (optional)"
-          hint="This policy is used when a caller has no key and no source-specific override. Route settings still decide whether each route accepts an unkeyed request."
+          hint="For a single app, issue its own key in Callers. A shared default can grant access to every matching app without a key."
         >
           <Select
             value={draft.anonymous_client_id || ""}
@@ -131,6 +152,9 @@ export function AccessSettings({
             />
           </Field>
         </details>
+        {changed && (
+          <AccessPreview config={config} saved={baseline} draft={draft} />
+        )}
         {error && (
           <p className="error" role="alert">
             {error}
@@ -158,7 +182,15 @@ export function AccessSettings({
         </p>
         <button
           type="button"
+          disabled={busy}
           onClick={async () => {
+            if (
+              !window.confirm(
+                "Replace the operator key? The old key will stop working and other operator sessions will be signed out.",
+              )
+            )
+              return;
+            setBusy(true);
             try {
               const result = await post<{ key: string }>(
                 "/api/v1/operator/key",
@@ -168,6 +200,8 @@ export function AccessSettings({
               setError("");
             } catch (e) {
               setError(e instanceof Error ? e.message : String(e));
+            } finally {
+              setBusy(false);
             }
           }}
         >
@@ -175,16 +209,23 @@ export function AccessSettings({
           Generate replacement operator key
         </button>
         {newKey && (
-          <Field
-            label="New operator key"
-            hint="Save this key now. It is displayed only here."
-          >
-            <input readOnly value={newKey} onFocus={(e) => e.target.select()} />
-          </Field>
+          <div className="key-result">
+            <p>New operator key. Save it now. It is displayed only here.</p>
+            <CopyValue key={newKey} value={newKey} label="Copy operator key" />
+            <button type="button" onClick={() => setNewKey("")}>
+              I saved the key
+            </button>
+          </div>
         )}
       </details>
       {config.security.operator_auth_enabled && (
-        <button className="text-button" type="button" onClick={onSignOut}>
+        <button
+          className="text-button"
+          type="button"
+          onClick={() => {
+            if (canLeave()) onSignOut();
+          }}
+        >
           Sign out of this browser
         </button>
       )}

@@ -126,6 +126,8 @@ it("selects one source across software and policies, with metadata collapsed ins
   ).not.toBeInTheDocument();
 
   await user.tab();
+  expect(screen.getByRole("button", { name: /Household account/ })).toHaveFocus();
+  await user.tab();
   expect(source).toHaveFocus();
   await user.keyboard("{Enter}");
   expect(source).toHaveAttribute("aria-pressed", "true");

@@ -1,74 +1,93 @@
 .traffic-page {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 14px;
+  padding: 8px 0 24px;
 }
-.traffic-filters {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
+.traffic-page .section-heading {
+  margin-bottom: 0;
 }
-.traffic-search {
-  width: 220px;
+.traffic-page .section-heading p {
+  font-size: 13px;
+  line-height: 1.5;
+  color: #bcbcbc;
 }
+.traffic-filters,
 .traffic-filter-buttons {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
 }
+.traffic-search {
+  flex: 1 1 245px;
+}
 .traffic-filter-buttons button {
-  min-height: 28px;
-  padding: 4px 9px;
-  font-size: 11px;
+  padding: 5px 9px;
 }
 .traffic-filter-buttons button.active {
   border-color: var(--green);
   color: var(--green);
 }
-.traffic-table-card {
-  overflow: hidden;
-}
-.traffic-table-scroll {
-  overflow-x: auto;
-}
 .traffic-table {
   width: 100%;
+  table-layout: fixed;
   border-collapse: collapse;
-  font-size: 11px;
+  line-height: 1.45;
+  font-size: 14px;
 }
 .traffic-table th,
 .traffic-table td {
-  padding: 9px 10px;
+  padding: 12px;
   text-align: left;
+  overflow-wrap: anywhere;
   border-bottom: 1px solid var(--line);
-  white-space: nowrap;
 }
 .traffic-table th {
-  color: var(--muted);
+  font-size: 13px;
   font-weight: 500;
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
+  color: #bcbcbc;
 }
-.traffic-table tbody tr:hover {
+.traffic-table th:first-child {
+  width: 122px;
+}
+.traffic-table th:nth-child(2) {
+  width: 24%;
+}
+.traffic-table th:nth-child(3) {
+  width: 16%;
+}
+.traffic-table th:nth-child(4) {
+  width: 23%;
+}
+.traffic-table th:last-child {
+  width: 84px;
+}
+.traffic-table tbody tr {
+  cursor: pointer;
+}
+.traffic-table tbody tr:hover,
+.traffic-table tbody tr:focus-within {
   background: #ffffff08;
 }
-.traffic-model {
+.traffic-table small {
   display: block;
-  color: var(--muted);
-  font-size: 10px;
-  margin-top: 2px;
+  font-size: 13px;
+  color: #bcbcbc;
+  margin-top: 3px;
 }
-.traffic-http {
+.traffic-mobile-label {
+  display: none;
+}
+.traffic-http,
+.debug-status {
   margin-left: 6px;
-  color: var(--muted);
+  color: #bcbcbc;
 }
 .traffic-status {
-  display: inline-block;
-  padding: 2px 6px;
-  border-radius: 3px;
-  font-size: 10px;
+  font-weight: 600;
+  text-transform: capitalize;
 }
 .traffic-status.completed {
   color: var(--green);
@@ -77,35 +96,108 @@
 .traffic-status.interrupted,
 .traffic-status.failed,
 .traffic-status.cancelled,
-.traffic-status.denied {
-  color: #ff8b7d;
+.traffic-status.denied,
+.traffic-status.limited,
+.traffic-status.unavailable {
+  color: #ff9f94;
 }
 .traffic-status.running,
 .traffic-status.recovering,
 .traffic-status.routing,
 .traffic-status.waiting {
-  color: var(--blue);
+  color: #77bfff;
 }
-.traffic-empty {
-  padding: 16px;
-}
+.traffic-empty,
 .traffic-debug {
-  padding: 16px;
+  padding: 12px;
 }
-.debug-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 12px;
+.traffic-debug summary {
+  cursor: pointer;
+  line-height: 1.5;
 }
-.debug-head h2 {
-  margin: 0;
-  font-size: 15px;
+.debug-entries {
+  overflow-x: auto;
 }
-.debug-status {
-  margin: 6px 0 0;
-  color: var(--muted);
+.debug-detail {
+  overflow-wrap: anywhere;
+}
+
+.request-details {
+  overflow-wrap: anywhere;
+}
+.request-details .request-meta {
+  flex-wrap: wrap;
+  color: #bcbcbc;
+  font-size: 13px;
+}
+.request-details .attempt > span:last-child {
+  max-width: 45%;
   font-size: 12px;
+  color: #bcbcbc;
+}
+.request-resolution {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  background: #ffffff08;
+  border: 1px solid var(--line);
+  padding: 14px;
+  border-radius: 6px;
+  line-height: 1.5;
+}
+@container (max-width: 860px) {
+  .traffic-table,
+  .traffic-table tbody {
+    display: block;
+  }
+  .traffic-table thead {
+    display: none;
+  }
+  .traffic-table tbody tr {
+    border-bottom: 1px solid var(--line);
+    padding: 14px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "result details"
+      "time time"
+      "caller caller"
+      "route route"
+      "engine engine";
+    gap: 6px 10px;
+  }
+  .traffic-table td {
+    padding: 0;
+    border: none;
+  }
+  .traffic-result {
+    grid-area: result;
+  }
+  .traffic-details {
+    grid-area: details;
+  }
+  .traffic-time {
+    grid-area: time;
+    color: #bcbcbc;
+    font-size: 13px;
+  }
+  .traffic-caller {
+    grid-area: caller;
+  }
+  .traffic-route {
+    grid-area: route;
+  }
+  .traffic-destination {
+    grid-area: engine;
+  }
+  .traffic-mobile-label {
+    display: inline;
+    color: #bcbcbc;
+  }
+  .traffic-filters button,
+  .traffic-table button {
+    min-height: 40px;
+  }
 }
 .debug-controls {
   display: flex;
@@ -118,7 +210,7 @@
   display: flex;
   flex-direction: column;
   gap: 5px;
-  font-size: 11px;
+  font-size: 13px;
   color: var(--muted);
 }
 .debug-controls input[type="number"] {
@@ -129,7 +221,7 @@
   flex-wrap: wrap;
   gap: 10px;
   margin-top: 12px;
-  font-size: 11px;
+  font-size: 13px;
 }
 .debug-scopes label {
   display: flex;
@@ -143,7 +235,7 @@
 .debug-warning {
   margin-top: 12px;
   color: #d9b36a;
-  font-size: 11px;
+  font-size: 13px;
 }
 .debug-entries {
   margin-top: 16px;
@@ -155,7 +247,7 @@
 .debug-entries table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 11px;
+  font-size: 13px;
 }
 .debug-entries th,
 .debug-entries td {
@@ -194,30 +286,15 @@
   padding: 10px;
   max-height: 360px;
   overflow: auto;
-  font-size: 11px;
+  font-size: 13px;
 }
 .debug-headers {
   width: 100%;
   border-collapse: collapse;
-  font-size: 11px;
+  font-size: 13px;
   margin-bottom: 10px;
 }
 .debug-headers td {
   padding: 3px 6px;
   border-bottom: 1px solid var(--line);
-}
-
-.traffic-table td.traffic-caller {
-  min-width: 170px;
-  max-width: 280px;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  line-height: 1.5;
-}
-.traffic-caller .text-button {
-  white-space: normal;
-  text-align: left;
-  font-size: 11px;
-  min-height: 0;
-  padding: 0;
 }

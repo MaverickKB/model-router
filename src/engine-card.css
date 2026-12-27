@@ -1,0 +1,101 @@
+.engine-card .engine-status,
+.engine-card .engine-title p,
+.engine-card .model-row small,
+.engine-card .model-preview span,
+.engine-card .performance-stats dt,
+.engine-card .performance-name small,
+.engine-card .engine-foot,
+.engine-card .engine-foot button,
+.engine-card .hint,
+.engine-card .engine-addresses p,
+.engine-editor .advanced summary {
+  font-size: 12px;
+  line-height: 1.45;
+}
+.engine-card .engine-title p,
+.engine-card .engine-status,
+.engine-card .model-row small,
+.engine-card .model-preview span,
+.engine-card .performance-name small,
+.engine-card .performance-stats dt,
+.engine-card .engine-foot,
+.engine-card .hint,
+.engine-editor .advanced summary {
+  color: #b4bac0;
+}
+.engine-card .model-row > .tag {
+  display: inline-block;
+  font-size: 12px;
+  color: #c5ccd2;
+  white-space: normal;
+}
+.engine-card .engine-title,
+.engine-card .engine-addresses,
+.engine-editor .choice {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.engine-card .engine-title .status-dot {
+  flex: none;
+}
+.engine-card .engine-foot,
+.engine-card .engine-performance > header {
+  flex-wrap: wrap;
+}
+.engine-card .engine-performance > header strong,
+.engine-card .model-row strong {
+  font-size: 13px;
+}
+.engine-card .engine-recovery,
+.engine-card .engine-resume {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin: 0 22px 16px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #eac389;
+}
+.engine-recovery p {
+  flex: 1 1 240px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 720px) {
+  .engine-card .model-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: 6px 10px;
+  }
+  .engine-card .model-row > .tag {
+    grid-column: 2;
+    justify-self: start;
+  }
+  .engine-card .engine-title h2 {
+    white-space: normal;
+  }
+  .engine-card .performance-stats {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .engine-card .performance-stats > div {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+  }
+}
+
+.engine-controls .icon-button[aria-expanded],
+.engine-controls .icon-button:has(.engine-manage) {
+  width: auto;
+  padding: 6px;
+  font-size: 13px;
+  color: #ddd;
+}
+@media (max-width: 650px) {
+  .engine-card .engine-controls {
+    flex-direction: column;
+    align-items: flex-end;
+  }
+}

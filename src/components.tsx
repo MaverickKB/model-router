@@ -55,7 +55,7 @@ export function Dialog({
       ref={ref}
       aria-labelledby={titleId}
       className={wide ? "dialog wide" : "dialog"}
-      onCancel={onClose}
+      onCancel={(event) => { event.preventDefault(); onClose(); }}
       onClick={(e) => {
         if (e.target === ref.current) onClose();
       }}

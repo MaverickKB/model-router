@@ -7,8 +7,9 @@ import {
   Server,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import type { EngineView } from "../types";
 import { api } from "../api";
-import { timeLabel } from "../components";
+import { plural, timeLabel } from "../components";
 import "./network.css";
 import type { NetworkReport, NetworkService } from "./types";
 
@@ -69,13 +70,34 @@ export function NetworkSummary({
   );
 }
 
+function modelService(service: NetworkService) {
+  return ["model_service", "model_surface", "gateway"].includes(service.status);
+}
+
+function serviceLabel(service: NetworkService, engines: EngineView[]) {
+  if (!service.engine_id) return "Discovered only";
+  const engine = engines.find((item) => item.id === service.engine_id);
+  let status = service.catalog_status;
+  if (engine) {
+    status = engine.status;
+    if (engine.draining) status = "paused for new requests";
+    if (!engine.enabled) status = "disabled";
+  }
+  const name = engine?.name || service.engine_name || service.engine_id;
+  return `Connected engine · ${name}${status ? " · " + status : ""}`;
+}
+
 export function NetworkView({
   report: summary,
   scopeReady,
   onDiscover,
   onConfigureDiscovery,
   onConnect,
+  onAddEngine,
+  engines = [],
 }: {
+  onAddEngine?: () => void;
+  engines?: EngineView[];
   report: NetworkReport;
   scopeReady: boolean;
   onDiscover: () => void;
@@ -99,11 +121,11 @@ export function NetworkView({
           query: search,
           category: filter,
         });
-        setReport(
-          await api<NetworkReport>("/api/v1/network?" + params, {
-            signal: controller.signal,
-          }),
-        );
+        const result = await api<NetworkReport>("/api/v1/network?" + params, {
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+        setReport(result);
         setLoadError("");
       } catch (error) {
         if (!controller.signal.aborted)
@@ -125,95 +147,124 @@ export function NetworkView({
   );
   const covered =
     report.counts?.covered ?? responding.filter((h) => h.scan_complete).length;
-  const hosts = report.hosts.filter(
-    (h) =>
-      `${h.name} ${h.address} ${h.services.flatMap((s) => s.models.map((m) => m.id)).join(" ")}`
-        .toLowerCase()
-        .includes(search.toLowerCase()) &&
-      (filter === "All addresses" ||
-        (filter === "Responding" && h.status === "up") ||
-        (filter === "Model services" &&
-          h.services.some(
-            (s) => s.status === "model_service" && s.models.length > 0,
-          ))),
-  );
+  const addressCount = report.counts?.addresses ?? report.hosts.length;
+  const respondingCount = report.counts?.responding ?? responding.length;
+  const awaitingScan =
+    addressCount === 0 &&
+    !running &&
+    !search &&
+    page === 0 &&
+    filter === "Responding";
+  // The network endpoint applies the query and category before pagination.
+  const hosts = report.hosts;
   return (
     <section className="network-view">
       <div className="section-heading">
         <div>
           <h1>Your network</h1>
-          <p>Serving models and the services found around them.</p>
+          <p>
+            {engines.length === 0
+              ? "No engines connected yet."
+              : `${plural(engines.length, "configured engine")}. Manage in Overview.`}{" "}
+            Discovery lists services your router can see. Only connected engines
+            can receive requests.
+          </p>
         </div>
-        {running && (
-          <button
-            onClick={async () => {
-              try {
-                await api("/api/v1/discover", { method: "DELETE" });
-              } catch (e) {
-                setLoadError(e instanceof Error ? e.message : String(e));
-              }
-            }}
-          >
-            Cancel scan
-          </button>
-        )}
-        {needsScope ? (
-          <button className="primary" onClick={onConfigureDiscovery}>
-            Set discovery scope
-            <ChevronRight size={15} />
-          </button>
-        ) : (
-          <button onClick={onDiscover} disabled={running}>
-            <Radio size={15} />
-            {running ? "Scanning…" : "Discover"}
-          </button>
-        )}
+        <div className="network-actions">
+          {onAddEngine && (
+            <button type="button" onClick={onAddEngine}>
+              Enter server URL
+            </button>
+          )}
+          {running && (
+            <button
+              onClick={async () => {
+                try {
+                  await api("/api/v1/discover", { method: "DELETE" });
+                } catch (e) {
+                  setLoadError(e instanceof Error ? e.message : String(e));
+                }
+              }}
+            >
+              Cancel scan
+            </button>
+          )}
+          {needsScope ? (
+            <button className="primary" onClick={onConfigureDiscovery}>
+              Set discovery scope
+              <ChevronRight size={15} />
+            </button>
+          ) : (
+            <button onClick={onDiscover} disabled={running}>
+              <Radio size={15} />
+              {running ? "Scanning…" : "Discover"}
+            </button>
+          )}
+        </div>
       </div>
       <div className="network-progress">
         {!scopeReady && (
-          <div className="network-setup" aria-labelledby="discovery-scope-heading">
+          <div
+            className="network-setup"
+            aria-labelledby="discovery-scope-heading"
+          >
             <Radio size={18} />
             <div>
               <strong id="discovery-scope-heading">
                 Set a discovery scope before scanning
               </strong>
               <p>
-                Choose hostnames, IP addresses, network ranges, or router-local
-                listeners in Settings. Save the scope, then return here to
-                discover.
+                Know the server address? Enter its URL directly. To find a
+                server, choose the addresses you manage in Settings, save the
+                scope, then return here and select Discover.
               </p>
             </div>
           </div>
         )}
-        <div>
-          <strong>{scanStatus(report)}</strong>
-          <span>
-            {report.ports ? `TCP ${report.ports}` : "Awaiting scan coverage"}
-          </span>
-        </div>
-        {running && (
-          <progress
-            max="100"
-            value={
-              report.phase === "full_scan"
-                ? (report.progress ??
-                  (100 * covered) / Math.max(1, responding.length))
-                : undefined
-            }
-          />
+        {(scopeReady || !awaitingScan) && (
+          <>
+            <div>
+              <strong>{scanStatus(report)}</strong>
+              <span>
+                {report.ports
+                  ? `TCP ${report.ports}`
+                  : "Awaiting scan coverage"}
+              </span>
+            </div>
+            {running && (
+              <progress
+                max="100"
+                value={
+                  report.phase === "full_scan"
+                    ? (report.progress ??
+                      (100 * covered) / Math.max(1, responding.length))
+                    : undefined
+                }
+              />
+            )}
+            <p>
+              {scopeReady
+                ? report.targets?.join(", ") || "Discovery scope is saved"
+                : "No discovery scope is saved"}
+              {report.completed_at
+                ? ` · Completed ${timeLabel(report.completed_at)}`
+                : ""}
+            </p>
+            {respondingCount > 0 && (
+              <p>
+                Port checks complete for {covered} of {respondingCount}{" "}
+                responding addresses.
+              </p>
+            )}
+            {awaitingScan && (
+              <p>
+                {report.phase === "complete"
+                  ? "No servers found. Check the addresses and ports in Discovery settings or enter the server URL directly."
+                  : "Choose Discover to search the saved addresses, or enter a server URL directly."}
+              </p>
+            )}
+          </>
         )}
-        <p>
-          {scopeReady
-            ? report.targets?.join(", ") || "Discovery scope is saved"
-            : "No discovery scope is saved"}
-          {report.completed_at
-            ? ` · Completed ${timeLabel(report.completed_at)}`
-            : " · Sweep incomplete"}
-        </p>
-        <p>
-          {covered} of {report.counts?.responding ?? responding.length}{" "}
-          responding addresses have completed TCP coverage.
-        </p>
         {report.error && <p className="error">{report.error}</p>}
         {loadError && (
           <p role="alert" className="error">
@@ -226,34 +277,37 @@ export function NetworkView({
           </p>
         ))}
       </div>
-      <div className="network-toolbar">
-        <div className="filter-tabs">
-          {["Responding", "Model services", "All addresses"].map((value) => (
-            <button
-              key={value}
-              className={filter === value ? "selected" : ""}
-              onClick={() => {
-                setFilter(value);
+      {!awaitingScan && (
+        <div className="network-toolbar">
+          <div className="filter-tabs">
+            {["Responding", "Model services", "All addresses"].map((value) => (
+              <button
+                key={value}
+                aria-pressed={filter === value}
+                className={filter === value ? "selected" : ""}
+                onClick={() => {
+                  setFilter(value);
+                  setPage(0);
+                }}
+              >
+                {value}
+              </button>
+            ))}
+          </div>
+          <label className="network-search">
+            <Search size={14} />
+            <input
+              aria-label="Search network"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
                 setPage(0);
               }}
-            >
-              {value}
-            </button>
-          ))}
+              placeholder="Find an address or model"
+            />
+          </label>
         </div>
-        <label className="network-search">
-          <Search size={14} />
-          <input
-            aria-label="Search network"
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setPage(0);
-            }}
-            placeholder="Find an address or model"
-          />
-        </label>
-      </div>
+      )}
       <div className="network-hosts">
         {hosts.map((host) => {
           const open = expanded === host.address;
@@ -263,9 +317,7 @@ export function NetworkView({
             .flatMap((s) => s.models);
           const visibleServices =
             filter === "Model services"
-              ? host.services.filter(
-                  (s) => s.status === "model_service" && s.models.length > 0,
-                )
+              ? host.services.filter(modelService)
               : host.services;
           return (
             <article className="network-host" key={host.address}>
@@ -322,6 +374,13 @@ export function NetworkView({
                       <div className="service-heading">
                         <span>
                           <strong>{service.origin}</strong>
+                          <small
+                            className={
+                              service.engine_id ? "network-connected" : ""
+                            }
+                          >
+                            {serviceLabel(service, engines)}
+                          </small>
                           {service.base_url && (
                             <small>Observed API base: {service.base_url}</small>
                           )}
@@ -333,18 +392,19 @@ export function NetworkView({
                           </small>
                           <small>Checked {timeLabel(service.checked_at)}</small>
                         </span>
-                        {[
-                          "model_service",
-                          "authentication_required",
-                          "inspection_required",
-                        ].includes(service.status) && (
-                          <button onClick={() => onConnect(service)}>
-                            <LockKeyhole size={14} />
-                            {service.status === "authentication_required"
-                              ? "Configure access"
-                              : "Connect engine"}
-                          </button>
-                        )}
+                        {!service.engine_id &&
+                          [
+                            "model_service",
+                            "authentication_required",
+                            "inspection_required",
+                          ].includes(service.status) && (
+                            <button onClick={() => onConnect(service)}>
+                              <LockKeyhole size={14} />
+                              {service.status === "authentication_required"
+                                ? "Configure access"
+                                : "Connect engine"}
+                            </button>
+                          )}
                       </div>
                       {service.models.map((model) => (
                         <div className="network-model" key={model.id}>
@@ -404,11 +464,11 @@ export function NetworkView({
           </button>
         </nav>
       )}
-      {!hosts.length && (
+      {!awaitingScan && !hosts.length && (
         <p className="hint">
           {running
             ? "Addresses and serving endpoints appear as the sweep progresses."
-            : "No addresses match this view."}
+            : "No addresses match this view. Try All addresses or clear the search."}
         </p>
       )}
     </section>

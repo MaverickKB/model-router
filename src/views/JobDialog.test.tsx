@@ -114,3 +114,48 @@ it("explains an orphaned request without treating detection as completion", () =
   );
   expect(screen.queryByText(/seconds/)).toBeNull();
 });
+
+it("offers a policy for a recognized key and a policy list for an unmatched caller", () => {
+  const onPolicy = vi.fn();
+  const caller = {
+    id: "example",
+    policy_id: "matched",
+    name: "Sample policy",
+    source_address: "192.0.2.20",
+    software: "Sample client",
+    reported_name: "Studio",
+    identity_basis: "api_key" as const,
+    last_seen: job.ts,
+    last_path: "/v1/chat/completions",
+  };
+  const denied = { ...job, status: "denied", caller };
+  const props = { onClose: vi.fn(), onPolicy };
+  const { rerender } = render(<JobDialog job={denied} {...props} />);
+  expect(screen.getByText(/Caller key recognized/)).toBeVisible();
+  screen.getByRole("button", { name: "Review matched policy" }).click();
+  expect(onPolicy).toHaveBeenCalledWith("matched");
+  rerender(
+    <JobDialog
+      job={{ ...denied, caller: { ...caller, policy_id: null, identity_basis: "shared_access" } }}
+      {...props}
+    />,
+  );
+  expect(screen.getByText(/app’s API key field/)).toBeVisible();
+  screen.getByRole("button", { name: "Review caller policies" }).click();
+  expect(onPolicy).toHaveBeenLastCalledWith(undefined);
+});
+
+it("directs a refused account to account settings", () => {
+  const onAccounts = vi.fn();
+  render(
+    <JobDialog
+      job={{ ...job, status: "limited", limit: { code: "budget", retry_after: null } }}
+      onClose={vi.fn()}
+      onPolicy={vi.fn()}
+      onAccounts={onAccounts}
+    />,
+  );
+  screen.getByRole("button", { name: "Review accounts" }).click();
+  expect(onAccounts).toHaveBeenCalledOnce();
+  expect(screen.queryByRole("button", { name: /policy/ })).toBeNull();
+});

@@ -1,0 +1,120 @@
+.usage-page .section-heading,
+.usage-periods,
+.usage-snapshot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.usage-page .section-heading > div {
+  min-width: 0;
+}
+.usage-periods button {
+  padding: 8px 12px;
+  min-height: 40px;
+}
+.usage-periods button[aria-pressed="true"] {
+  background: var(--green);
+  color: #111;
+}
+.usage-dates {
+  font-variant-numeric: tabular-nums;
+}
+.usage-page .usage-cards {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 12px;
+}
+.usage-page .usage-card,
+.usage-snapshot {
+  background: #141414;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+.usage-page .usage-card > span,
+.usage-page .usage-card > small,
+.usage-page .hint,
+.usage-snapshot small,
+:is(.usage-page, .account-usage-panel) .usage-table small,
+:is(.usage-page, .account-usage-panel) .usage-table th,
+.account-usage-panel > p {
+  font-size: 13px;
+  text-transform: none;
+  letter-spacing: normal;
+  color: #bababa;
+  line-height: 1.5;
+}
+.usage-snapshot {
+  border-left: 3px solid var(--green);
+  padding: 10px 14px;
+}
+.usage-snapshot small {
+  width: 100%;
+}
+.usage-page > section > h2 {
+  font-size: 17px;
+}
+:is(.usage-page, .account-usage-panel) .usage-table {
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+:is(.usage-page, .account-usage-panel) .usage-table td {
+  white-space: normal;
+}
+.usage-page,
+.account-usage-panel {
+  container-type: inline-size;
+}
+@container (max-width: 660px) {
+  .usage-page .usage-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .usage-page .usage-card:last-child {
+    grid-column: 1 / -1;
+  }
+  .usage-page .usage-card > strong {
+    font-size: 19px;
+  }
+  .usage-periods {
+    gap: 4px;
+    width: 100%;
+  }
+  .usage-periods button {
+    padding: 8px;
+    flex: 1 0 auto;
+  }
+  .usage-table,
+  .usage-table tbody,
+  .usage-table tr {
+    display: block;
+  }
+  .usage-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .usage-table tr {
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    margin: 10px 0;
+    padding: 8px 12px;
+  }
+  :is(.usage-page, .account-usage-panel) .usage-table td {
+    padding: 6px 0;
+    display: block;
+  }
+  .usage-table td[data-label] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+  }
+  .usage-table td[data-label]::before {
+    content: attr(data-label);
+    text-align: left;
+    color: #bababa;
+  }
+  .usage-table td:last-child {
+    border-bottom: 0;
+  }
+}

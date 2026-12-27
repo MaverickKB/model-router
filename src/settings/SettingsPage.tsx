@@ -1,3 +1,4 @@
+import "./settings.css";
 import { SlidersHorizontal } from "lucide-react";
 import { useState } from "react";
 import { DiscoveryEditor } from "../editors/DiscoveryEditor";
@@ -41,15 +42,15 @@ export function SettingsPage({
       <div className="section-heading">
         <div>
           <h1>Settings</h1>
-          <p>Control access and how your router finds models.</p>
+          <p>Manage access, accounts, prices, discovery and updates.</p>
         </div>
         <SlidersHorizontal size={20} />
       </div>
       {config.upgraded_from_schema != null && (
         <p className="settings-inherited">
           <strong>Settings retained during upgrade.</strong> This installation
-          kept its existing choices. The settings below are active; edits apply
-          only when saved.
+          kept its existing choices. The settings below are active; review
+          changes before saving.
         </p>
       )}
       <div

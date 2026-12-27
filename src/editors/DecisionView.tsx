@@ -4,7 +4,13 @@ import type { Decision } from "../types";
 export function DecisionView({ decision }: { decision: Decision }) {
   return (
     <div className="decision">
-      <div className="decision-result">
+      <div
+        className={
+          decision.candidates.length
+            ? "decision-result"
+            : "decision-result blocked"
+        }
+      >
         {decision.candidates.length ? (
           <>
             <Check size={17} />

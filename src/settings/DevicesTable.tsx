@@ -107,7 +107,15 @@ export function DevicesTable({
                   type="button"
                   disabled={busy}
                   aria-label={`Remove device ${device.name}`}
-                  onClick={() => void change(device, { method: "DELETE" })}
+                  onClick={() => {
+                    if (
+                      !window.confirm(
+                        `Remove ${device.name} (${device.address}) from ${device.account_name || device.account_id}? This address will lose device access.`,
+                      )
+                    )
+                      return;
+                    void change(device, { method: "DELETE" });
+                  }}
                 >
                   Remove
                 </button>

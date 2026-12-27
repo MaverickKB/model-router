@@ -1,13 +1,18 @@
+import { useState } from "react";
+import { plural } from "../components";
+import { currentRequests } from "../request-status";
+import "./usage.css";
 import type {
   AccountSummary,
   AccountUsageReport,
   CallerUsageDetail,
   ModelUsageEntry,
-  UsageCharge,
+  Job,
   UsageSummary,
 } from "../types";
 
-const RANGE_LABELS: [keyof UsageSummary["totals"], string][] = [
+type Period = keyof UsageSummary["totals"];
+const RANGE_LABELS: [Period, string][] = [
   ["day", "Today"],
   ["week", "7 days"],
   ["month", "30 days"],
@@ -16,38 +21,49 @@ const RANGE_LABELS: [keyof UsageSummary["totals"], string][] = [
 
 export function UsageView({
   summary,
+  events = [],
   accounts,
   error,
 }: {
   summary: UsageSummary | null;
+  events?: Job[];
   accounts: AccountSummary[];
   error: string;
 }) {
+  const [period, setPeriod] = useState<Period>("day");
   return (
     <section className="usage-page">
       <div className="section-heading">
         <div>
           <h1>Usage</h1>
-          <p>
-            Tokens recorded per caller, per model and per account. Counting is
-            always on and never blocks a request. Estimated charges use the
-            prices set in Settings › Billing.
-          </p>
+          <p>Choose a period for tokens, costs and caller activity.</p>
+        </div>
+        <div className="usage-periods" role="group" aria-label="Usage period">
+          {RANGE_LABELS.map(([key, label]) => (
+            <button
+              type="button"
+              key={key}
+              aria-pressed={key === period}
+              onClick={() => setPeriod(key)}
+            >
+              {label}
+            </button>
+          ))}
         </div>
       </div>
       {error && (
         <p className="error" role="alert">
-          {error}
+          {error} {summary && "Showing the last available report."}
         </p>
       )}
       {!summary ? (
-        <p className="hint">Reading usage…</p>
+        !error && <p className="hint">Reading usage…</p>
       ) : (
         <>
-          <RangeCards summary={summary} />
-          <PricingNote summary={summary} />
-          <CallerTable callers={summary.callers} />
-          <ModelTable models={summary.models} currency={summary.currency} />
+          <PeriodSummary period={period} summary={summary} />
+          <TrafficSnapshot events={events} />
+          <CallerTable callers={summary.callers} period={period} />
+          <ModelTable models={summary.models} period={period} />
           <AccountTable accounts={accounts} />
         </>
       )}
@@ -55,68 +71,134 @@ export function UsageView({
   );
 }
 
-function RangeCards({ summary }: { summary: UsageSummary }) {
-  const cards = [];
-  for (const [key, label] of RANGE_LABELS) {
-    const totals = summary.totals[key];
-    const charge = summary.charge[key];
-    cards.push(
-      <div className="usage-card" key={key}>
-        <span>{label}</span>
-        <strong>{tokenLabel(totals.total_tokens)}</strong>
-        <small>{count(totals.requests)} requests</small>
-        <small>{money(charge, summary.currency)}</small>
-      </div>,
-    );
-  }
-  return <div className="usage-cards">{cards}</div>;
+function utcTime(seconds: number) {
+  const iso = new Date(seconds * 1000).toISOString();
+  return iso.slice(0, 10) + " " + iso.slice(11, 19);
 }
 
-function PricingNote({ summary }: { summary: UsageSummary }) {
-  const charge = summary.charge;
-  if (summary.currency === "") {
-    return (
-      <p className="hint">
-        No prices are set, so only token counts are shown. Add a model price in
-        Settings › Billing to see estimated charges.
-      </p>
-    );
+function periodStart(period: Period, summary: UsageSummary) {
+  if (period === "all_time") return summary.accounting_since;
+  const day = 86400;
+  const today = Math.floor(summary.generated_at / day) * day;
+  if (period === "week") return today - 6 * day;
+  if (period === "month") return today - 29 * day;
+  return today;
+}
+
+function PeriodSummary({
+  period,
+  summary,
+}: {
+  period: Period;
+  summary: UsageSummary;
+}) {
+  const totals = summary.totals[period];
+  const start = periodStart(period, summary);
+  const modelPeriod = period === "all_time" ? "month" : period;
+  let unpriced = 0;
+  for (const model of summary.models) {
+    if (model.priced === false) unpriced += model[modelPeriod].total_tokens;
   }
   return (
-    <p className="hint">
-      Estimated charge in {summary.currency}: {money(charge.all_time, summary.currency)}{" "}
-      all time, {money(charge.day, summary.currency)} today.{" "}
-      {count(charge.unpriced_tokens)} tokens have no matching price and are not
-      charged.
-    </p>
+    <>
+      <p className="usage-dates">
+        {start === null ? "No usage recorded as of " : utcTime(start) + " to "}
+        {utcTime(summary.generated_at)} UTC
+      </p>
+      <div className="usage-cards">
+        <div className="usage-card">
+          <span>Tokens</span>
+          <strong>{tokenLabel(totals.total_tokens)}</strong>
+          <small>
+            {count(totals.total_tokens)} total, including{" "}
+            {count(totals.estimated_tokens)} estimated
+          </small>
+        </div>
+        <div className="usage-card">
+          <span>Requests using tokens</span>
+          <strong>{count(totals.requests)}</strong>
+          <small>Includes partial replies and console tests</small>
+        </div>
+        <div className="usage-card">
+          <span>Est. charge{period === "all_time" && " (30 days)"}</span>
+          <strong>
+            {money(summary.charge[modelPeriod], summary.currency)}
+          </strong>
+          {summary.currency ? (
+            <small>{count(unpriced)} tokens without a matching price</small>
+          ) : (
+            <small>No prices are set. Add them in Settings › Billing.</small>
+          )}
+        </div>
+      </div>
+      {period === "all_time" && (
+        <p className="hint">
+          The router keeps lifetime caller totals. Models and estimated charges
+          cover the last 30 UTC days.
+        </p>
+      )}
+    </>
   );
 }
 
-function CallerTable({ callers }: { callers: CallerUsageDetail[] }) {
+function TrafficSnapshot({ events }: { events: Job[] }) {
+  const recent = currentRequests(events);
+  if (!recent.length) return null;
+  let completed = 0;
+  let tests = 0;
+  for (const event of recent) {
+    if (event.caller?.identity_basis === "operator_test") tests++;
+    const usage = event.usage;
+    if (
+      event.status === "completed" &&
+      usage &&
+      usage.prompt_tokens + usage.completion_tokens > 0
+    )
+      completed++;
+  }
+  return (
+    <div className="usage-snapshot">
+      <strong>Recent Traffic snapshot</strong>
+      <span>
+        {plural(recent.length, "attempt")} · {count(completed)} completed with
+        tokens · {plural(tests, "console test")}
+      </span>
+      <small>
+        These are the latest visible requests, including denials and work in
+        progress. The period above counts only requests that used tokens.
+      </small>
+    </div>
+  );
+}
+
+function CallerTable({
+  callers,
+  period,
+}: {
+  callers: CallerUsageDetail[];
+  period: Period;
+}) {
+  const visible = callers.filter((caller) => caller[period].requests > 0);
+  const chargePeriod = period === "all_time" ? "month" : period;
   return (
     <section aria-labelledby="usage-callers-heading">
       <h2 id="usage-callers-heading">Callers</h2>
       <p className="hint">
-        One row per caller identity, not per address. An account is one row, a
-        named machine is one row even when it appears from several addresses,
-        and a tailnet login groups one person's unnamed devices. Name a caller
-        in the Callers tab to give it a row here.
+        A name can group several addresses. Console tests appear separately.
+        Older host totals may include tests.
       </p>
-      {callers.length ? (
+      {visible.length ? (
         <table className="usage-table">
           <thead>
             <tr>
               <th>Caller</th>
-              <th>Today</th>
-              <th>7 days</th>
-              <th>30 days</th>
-              <th>All time</th>
+              <th>Tokens</th>
               <th>Requests</th>
-              <th>Est. charge</th>
+              <th>Est. charge{period === "all_time" && " (30 days)"}</th>
             </tr>
           </thead>
           <tbody>
-            {callers.map((caller) => (
+            {visible.map((caller) => (
               <tr key={caller.id}>
                 <td>
                   <strong>{caller.name}</strong>
@@ -129,23 +211,30 @@ function CallerTable({ callers }: { callers: CallerUsageDetail[] }) {
                   )}
                   {caller.account_ranges && (
                     <small>
-                      Through its keys and devices:{" "}
-                      {tokenLabel(caller.account_ranges.day.total_tokens)} today
+                      Through account keys and devices:{" "}
+                      {count(caller.account_ranges[period].total_tokens)} tokens
                     </small>
                   )}
                 </td>
-                <td>{tokenLabel(caller.day.total_tokens)}</td>
-                <td>{tokenLabel(caller.week.total_tokens)}</td>
-                <td>{tokenLabel(caller.month.total_tokens)}</td>
-                <td>{tokenLabel(caller.all_time.total_tokens)}</td>
-                <td>{count(caller.all_time.requests)}</td>
-                <td>{chargeLabel(caller.charge)}</td>
+                <td data-label="Tokens">
+                  {count(caller[period].total_tokens)}
+                </td>
+                <td data-label="Requests">{count(caller[period].requests)}</td>
+                <td
+                  data-label={
+                    period === "all_time"
+                      ? "Est. charge (30 days)"
+                      : "Est. charge"
+                  }
+                >
+                  {money(caller.charge[chargePeriod], caller.charge.currency)}
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
       ) : (
-        <p className="hint">No caller traffic recorded yet.</p>
+        <p className="hint">No callers used tokens during this period.</p>
       )}
     </section>
   );
@@ -153,51 +242,51 @@ function CallerTable({ callers }: { callers: CallerUsageDetail[] }) {
 
 function ModelTable({
   models,
-  currency,
+  period,
 }: {
   models: ModelUsageEntry[];
-  currency: string;
+  period: Period;
 }) {
+  const modelPeriod = period === "all_time" ? "month" : period;
+  const visible = models.filter((model) => model[modelPeriod].requests > 0);
   return (
     <section aria-labelledby="usage-models-heading">
-      <h2 id="usage-models-heading">Models</h2>
+      <h2 id="usage-models-heading">
+        Models{period === "all_time" && " (30 days)"}
+      </h2>
       <p className="hint">
-        The served model, not the requested route name, so a price can be
-        matched to what actually ran.
+        The model that handled each request determines its price.
       </p>
-      {models.length ? (
+      {visible.length ? (
         <table className="usage-table">
           <thead>
             <tr>
               <th>Model</th>
-              <th>Today</th>
-              <th>7 days</th>
-              <th>30 days</th>
-              <th>All time</th>
+              <th>Tokens</th>
               <th>Requests</th>
             </tr>
           </thead>
           <tbody>
-            {models.map((model) => (
+            {visible.map((model) => (
               <tr key={model.model}>
                 <td>
                   <strong>{model.model}</strong>
-                  <small>{currency ? "Priced" : "No price set"}</small>
+                  {model.priced !== undefined && (
+                    <small>{model.priced ? "Priced" : "No price set"}</small>
+                  )}
                 </td>
-                <td>{tokenLabel(model.day.total_tokens)}</td>
-                <td>{tokenLabel(model.week.total_tokens)}</td>
-                <td>{tokenLabel(model.month.total_tokens)}</td>
-                <td>{tokenLabel(model.all_time.total_tokens)}</td>
-                <td>{count(model.all_time.requests)}</td>
+                <td data-label="Tokens">
+                  {count(model[modelPeriod].total_tokens)}
+                </td>
+                <td data-label="Requests">
+                  {count(model[modelPeriod].requests)}
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
       ) : (
-        <p className="hint">
-          No per-model rows yet. They begin with the next request after this
-          release.
-        </p>
+        <p className="hint">No model usage recorded for this period.</p>
       )}
     </section>
   );
@@ -208,8 +297,8 @@ function AccountTable({ accounts }: { accounts: AccountSummary[] }) {
     <section aria-labelledby="usage-accounts-heading">
       <h2 id="usage-accounts-heading">Accounts</h2>
       <p className="hint">
-        A user account ties a person's keys and devices to a level with its own
-        limits. Open Settings › Accounts to create one.
+        Current limits follow each account’s own reset schedule, independent of
+        the selected period. Manage them in Settings › Accounts.
       </p>
       {accounts.length ? (
         <table className="usage-table">
@@ -230,19 +319,18 @@ function AccountTable({ accounts }: { accounts: AccountSummary[] }) {
                   <strong>{account.name}</strong>
                   <small>{account.username}</small>
                 </td>
-                <td>{account.status}</td>
-                <td>{windowUsedLabel(account)}</td>
-                <td>{concurrencyLabel(account)}</td>
-                <td>{count(account.key_count)}</td>
-                <td>{count(account.device_count)}</td>
+                <td data-label="Status">{account.status}</td>
+                <td data-label="Window used">{windowUsedLabel(account)}</td>
+                <td data-label="Concurrency">{concurrencyLabel(account)}</td>
+                <td data-label="Keys">{count(account.key_count)}</td>
+                <td data-label="Devices">{count(account.device_count)}</td>
               </tr>
             ))}
           </tbody>
         </table>
       ) : (
         <p className="hint">
-          No accounts yet. Shared callers stay unblocked whether or not accounts
-          are enabled.
+          No accounts yet. Use Settings › Accounts to create one.
         </p>
       )}
     </section>
@@ -253,6 +341,10 @@ export function AccountUsagePanel({ usage }: { usage: AccountUsageReport }) {
   return (
     <div className="account-usage-panel">
       <h3>Usage history</h3>
+      <p>
+        Days begin at midnight UTC. Key history, model history and charges cover
+        up to 30 days.
+      </p>
       <table className="usage-table">
         <thead>
           <tr>
@@ -271,12 +363,18 @@ export function AccountUsagePanel({ usage }: { usage: AccountUsageReport }) {
             return (
               <tr key={key}>
                 <td>{label}</td>
-                <td>{count(totals.prompt_tokens)}</td>
-                <td>{count(totals.completion_tokens)}</td>
-                <td>{count(totals.estimated_tokens)}</td>
-                <td>{tokenLabel(totals.total_tokens)}</td>
-                <td>{count(totals.requests)}</td>
-                <td>{money(usage.charge[key], usage.charge.currency)}</td>
+                <td data-label="Prompt">{count(totals.prompt_tokens)}</td>
+                <td data-label="Completion">
+                  {count(totals.completion_tokens)}
+                </td>
+                <td data-label="Estimated">{count(totals.estimated_tokens)}</td>
+                <td data-label="Total">{tokenLabel(totals.total_tokens)}</td>
+                <td data-label="Requests">{count(totals.requests)}</td>
+                <td data-label="Est. charge">
+                  {key === "all_time"
+                    ? "See 30 days"
+                    : money(usage.charge[key], usage.charge.currency)}
+                </td>
               </tr>
             );
           })}
@@ -291,16 +389,18 @@ export function AccountUsagePanel({ usage }: { usage: AccountUsageReport }) {
                 <th>Key</th>
                 <th>Today</th>
                 <th>30 days</th>
-                <th>All time</th>
               </tr>
             </thead>
             <tbody>
               {usage.keys.map((key) => (
                 <tr key={key.key_id}>
                   <td>{key.name}</td>
-                  <td>{tokenLabel(key.ranges.day.total_tokens)}</td>
-                  <td>{tokenLabel(key.ranges.month.total_tokens)}</td>
-                  <td>{tokenLabel(key.ranges.all_time.total_tokens)}</td>
+                  <td data-label="Today">
+                    {tokenLabel(key.ranges.day.total_tokens)}
+                  </td>
+                  <td data-label="30 days">
+                    {tokenLabel(key.ranges.month.total_tokens)}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -315,15 +415,15 @@ export function AccountUsagePanel({ usage }: { usage: AccountUsageReport }) {
               <tr>
                 <th>Model</th>
                 <th>30 days</th>
-                <th>All time</th>
               </tr>
             </thead>
             <tbody>
               {usage.models.map((model) => (
                 <tr key={model.model}>
                   <td>{model.model}</td>
-                  <td>{tokenLabel(model.month.total_tokens)}</td>
-                  <td>{tokenLabel(model.all_time.total_tokens)}</td>
+                  <td data-label="30 days">
+                    {tokenLabel(model.month.total_tokens)}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -352,15 +452,13 @@ export function count(value: number): string {
 }
 
 export function money(value: number, currency: string): string {
-  if (!currency) return "—";
+  if (!currency) return "No price";
+  if (value > 0 && value < 0.0001) return currency + " " + value.toFixed(6);
   return currency + " " + value.toFixed(4);
 }
 
-function chargeLabel(charge: UsageCharge): string {
-  return money(charge.all_time, charge.currency);
-}
-
 function basisLabel(basis: CallerUsageDetail["basis"]): string {
+  if (basis === "console") return "Operator policy previews";
   if (basis === "account") return "User account";
   if (basis === "named") return "Named by operator";
   if (basis === "hostname") return "Reported hostname";
@@ -379,7 +477,8 @@ function windowUsedLabel(account: AccountSummary): string {
 
 function concurrencyLabel(account: AccountSummary): string {
   const usage = account.usage;
-  if (!usage) return "—";
-  if (usage.max_concurrency === null) return "unlimited";
+  if (!usage) return "No level";
+  if (usage.max_concurrency === null)
+    return count(usage.active_requests) + " active · unlimited";
   return count(usage.active_requests) + " / " + count(usage.max_concurrency);
 }

@@ -92,6 +92,41 @@ export function ClientsView({
     >
       <div className="record-list">
         <h2>
+          Permission policies <span>{config.clients.length}</span>
+        </h2>
+        <p>
+          Give the app its policy’s key. Shared access applies only through a
+          matching source network or the default policy in Settings.
+        </p>
+        {clients.map((c) => (
+          <button
+            key={c.id}
+            className={activeClient?.id === c.id ? "selected" : ""}
+            onClick={() => {
+              selectSource(null);
+              onSelect(c);
+            }}
+          >
+            <Users size={17} />
+            <span>
+              <strong>{c.name}</strong>
+              <small>
+                {c.kind ? `${c.kind} · ` : ""}
+                {c.id === config.security.anonymous_client_id
+                  ? "Default unkeyed policy"
+                  : c.allow_network_auth && c.source_networks.length
+                    ? "Explicit source override"
+                    : c.has_key
+                      ? "Caller key configured"
+                      : "Key not created"}
+              </small>
+            </span>
+            <span
+              className={"status-dot " + (c.enabled ? "available" : "disabled")}
+            />
+          </button>
+        ))}
+        <h2>
           Caller sources <span>{sources.length}</span>
         </h2>
         <p>
@@ -100,7 +135,9 @@ export function ClientsView({
         </p>
         {sources.map((entry) => {
           const sourceUsage = usageByKey.get(entry.key) || null;
-          const allTimeTotal = sourceUsage ? sourceUsage.all_time.total_tokens : 0;
+          const allTimeTotal = sourceUsage
+            ? sourceUsage.all_time.total_tokens
+            : 0;
           return (
             <button
               key={entry.key}
@@ -150,41 +187,6 @@ export function ClientsView({
           );
         })}
         {!callers.length && <p>No caller traffic yet.</p>}
-        <h2>
-          Permission policies <span>{config.clients.length}</span>
-        </h2>
-        <p>
-          These rules govern callers. A policy is not proof that an agent has
-          connected.
-        </p>
-        {clients.map((c) => (
-          <button
-            key={c.id}
-            className={activeClient?.id === c.id ? "selected" : ""}
-            onClick={() => {
-              selectSource(null);
-              onSelect(c);
-            }}
-          >
-            <Users size={17} />
-            <span>
-              <strong>{c.name}</strong>
-              <small>
-                {c.kind ? `${c.kind} · ` : ""}
-                {c.id === config.security.anonymous_client_id
-                  ? "Default unkeyed policy"
-                  : c.allow_network_auth && c.source_networks.length
-                    ? "Explicit source override"
-                    : c.has_key
-                      ? "Caller key configured"
-                      : "Key not created"}
-              </small>
-            </span>
-            <span
-              className={"status-dot " + (c.enabled ? "available" : "disabled")}
-            />
-          </button>
-        ))}
       </div>
       {activeClient ? (
         <ClientEditor
@@ -247,9 +249,15 @@ export function ClientsView({
                       <strong>{row.name}</strong>
                       <small>{row.key}</small>
                     </td>
-                    <td>{tokenTotalLabel(row.usage ? row.usage.day : null)}</td>
-                    <td>{tokenTotalLabel(row.usage ? row.usage.week : null)}</td>
-                    <td>{tokenTotalLabel(row.usage ? row.usage.month : null)}</td>
+                    <td data-period="Today">
+                      {tokenTotalLabel(row.usage ? row.usage.day : null)}
+                    </td>
+                    <td data-period="Week">
+                      {tokenTotalLabel(row.usage ? row.usage.week : null)}
+                    </td>
+                    <td data-period="30 days">
+                      {tokenTotalLabel(row.usage ? row.usage.month : null)}
+                    </td>
                     <td>
                       {tokenTotalLabel(row.usage ? row.usage.all_time : null)}
                     </td>
@@ -262,7 +270,7 @@ export function ClientsView({
           )}
           <button onClick={() => onSelect(newClient())}>
             <Plus size={16} />
-            Add caller
+            Create permission policy
           </button>
         </div>
       )}{" "}

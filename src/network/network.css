@@ -262,3 +262,61 @@
     width: 100%;
   }
 }
+
+.network-view .section-heading,
+.network-actions,
+.network-toolbar .filter-tabs,
+.network-progress > div,
+.network-view .network-pagination {
+  flex-wrap: wrap;
+}
+.network-view .section-heading > div:first-child {
+  flex: 1 1 320px;
+}
+.network-actions {
+  display: flex;
+  gap: 10px;
+}
+.network-view .network-connected {
+  color: var(--green);
+}
+.network-view,
+.network-view .host-heading,
+.network-view .service-heading > span {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.network-view .section-heading p,
+.network-view .network-progress p,
+.network-view .network-progress span,
+.network-view .network-model span,
+.network-view .network-model-preview span,
+.network-view .network-service p,
+.network-view .network-search input,
+.network-view .network-toolbar .filter-tabs button,
+.network-view small,
+.network-summary small {
+  font-size: 13px;
+  color: #b0b0b0;
+  line-height: 1.5;
+}
+.network-view .network-toolbar .filter-tabs button.selected {
+  color: #fff;
+}
+.network-view strong,
+.network-summary strong {
+  font-size: 14px;
+}
+.network-view .network-progress .error {
+  color: #ffad9f;
+}
+@media (max-width: 700px) {
+  .network-view .service-heading {
+    flex-direction: column;
+  }
+  .network-view .network-actions button {
+    flex-grow: 1;
+    min-height: 44px;
+  }
+}

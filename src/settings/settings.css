@@ -1,0 +1,80 @@
+.settings-page .settings-tabs {
+  flex-wrap: wrap;
+}
+.settings-page .settings-tabs button {
+  min-width: auto;
+  min-height: 40px;
+  padding-inline: 12px;
+}
+.settings-page
+  :is(
+    .settings-summary p,
+    .settings-summary dt,
+    .settings-summary dd,
+    .setting-row p,
+    .field small,
+    .hint,
+    .account-row small,
+    .settings-tabs button,
+    .price-table th
+  ) {
+  font-size: 13px;
+  color: #bbb;
+  line-height: 1.55;
+}
+.settings-page :is(.setting-row strong, .field > span:first-child) {
+  font-size: 14px;
+}
+.settings-page .settings-tabs [aria-selected="true"] {
+  color: var(--green);
+}
+.settings-page :is(.account-row, .setting-row, .section-row, footer) {
+  overflow-wrap: anywhere;
+}
+.settings-page :is(.setting-row, .section-row) > div:first-child {
+  min-width: 0;
+}
+.settings-page .change-preview {
+  padding: 15px;
+  margin-top: 18px;
+  border-left: 3px solid var(--green);
+  background: #a5df080a;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+  font-size: 14px;
+}
+.change-preview ul {
+  padding-left: 20px;
+  margin-block: 8px;
+}
+.change-preview p {
+  color: #ccc;
+}
+@media (max-width: 700px) {
+  .settings-page
+    :is(
+      .section-row,
+      footer,
+      .account-row,
+      .setting-row:has(button:not(.switch))
+    ) {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .settings-page .price-table :is(tr, td) {
+    display: block;
+    padding-inline: 0;
+  }
+  .settings-page .price-table thead {
+    display: none;
+  }
+  .settings-page .price-table td[data-label]::before {
+    display: block;
+    content: attr(data-label);
+    font-size: 13px;
+    margin-bottom: 6px;
+  }
+  .settings-page .price-table tr {
+    margin-bottom: 18px;
+  }
+}

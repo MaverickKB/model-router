@@ -111,6 +111,12 @@ describe("Accounts table", () => {
     expect(await screen.findByText("laptop")).toBeVisible();
     const toggle = screen.getByRole("switch", { name: "Account enabled" });
     expect(toggle).toHaveAttribute("aria-checked", "true");
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    await user.click(screen.getByRole("button", { name: "Revoke key laptop" }));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("laptop"));
+    await user.click(toggle);
+    expect(calls).toHaveLength(1);
+    confirm.mockReturnValue(true);
     await user.click(toggle);
     await waitFor(() => expect(reload).toHaveBeenCalledOnce());
     expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([

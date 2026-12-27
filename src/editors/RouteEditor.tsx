@@ -7,9 +7,10 @@ import {
   X,
 } from "lucide-react";
 import { useState } from "react";
-import { post } from "../api";
+import { canLeave, useDraftGuard } from "../draftGuard";
 import {
   Choice,
+  Dialog,
   Field,
   ListInput,
   Select,
@@ -17,9 +18,8 @@ import {
   toggle,
 } from "../components";
 import { requireUnchanged, sameRecord } from "../editor-state";
-import type { Config, Decision, EngineView, Route, Selector } from "../types";
+import type { Config, EngineView, Route, RouteMap, Selector } from "../types";
 
-import { DecisionView } from "./DecisionView";
 type SaveConfig = (config: Config) => Promise<Config>;
 function Selection({
   value,
@@ -72,6 +72,7 @@ function Selection({
           >
             <span className={`status-dot ${e.status}`} />
             {e.name}
+            {e.draining && " · Paused for new requests"}
           </Choice>
         ))}
       </div>
@@ -110,6 +111,7 @@ export function RouteEditor({
   config,
   engines,
   save,
+  topology,
   onDelete,
   onClose,
 }: {
@@ -117,20 +119,36 @@ export function RouteEditor({
   config: Config;
   engines: EngineView[];
   save: SaveConfig;
+  topology?: RouteMap;
   onDelete: () => Promise<void>;
   onClose: () => void;
 }) {
   const [draft, set] = useState(initial),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
-    [client, setClient] = useState(config.clients[0]?.id || ""),
-    [decision, setDecision] = useState<Decision | null>(null),
-    [trial, setTrial] = useState(""),
-    [trying, setTrying] = useState(false);
+    [confirmRemoval, setConfirmRemoval] = useState(false);
   const [baseline, setBaseline] = useState(
     config.routes.find((r) => r.id === initial.id),
   );
-  const changed = !sameRecord(baseline, draft);
+  const changed = !sameRecord(baseline ?? initial, draft);
+  useDraftGuard(changed);
+  async function removeRoute() {
+    if (!baseline || busy) return;
+    setBusy(true);
+    try {
+      requireUnchanged(
+        baseline,
+        config.routes.find((route) => route.id === baseline.id),
+        "route",
+      );
+      await onDelete();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setConfirmRemoval(false);
+      setBusy(false);
+    }
+  }
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -155,253 +173,261 @@ export function RouteEditor({
     }
   }
   return (
-    <form className="detail-editor" onSubmit={submit}>
-      <div className="detail-heading">
-        <div>
-          <p className="eyebrow">Route policy</p>
-          <h2>{initial.name || "New route"}</h2>
+    <>
+      <form className="detail-editor route-editor" onSubmit={submit}>
+        <div className="detail-heading">
+          <div>
+            <p className="eyebrow">Route policy</p>
+            <h2>{baseline?.name || "New route"}</h2>
+          </div>
+          <div className="actions">
+            <Switch
+              checked={draft.enabled}
+              onChange={() => set({ ...draft, enabled: !draft.enabled })}
+              label="Enable route"
+            />
+            <button
+              type="button"
+              className="icon-button"
+              disabled={busy}
+              onClick={() => {
+                if (canLeave()) onClose();
+              }}
+              aria-label="Back to routes"
+            >
+              <X size={18} />
+            </button>
+          </div>
         </div>
-        <div className="actions">
+        <div className="field-pair">
+          <Field label="Route name" hint="The stable name your caller uses.">
+            <input
+              required
+              value={draft.name}
+              placeholder="e.g. research"
+              onChange={(e) => set({ ...draft, name: e.target.value })}
+            />
+          </Field>
+          <Field label="Purpose">
+            <input
+              placeholder="What this route is for"
+              value={draft.purpose}
+              onChange={(e) => set({ ...draft, purpose: e.target.value })}
+            />
+          </Field>
+        </div>
+        <div className="setting-row">
+          <div>
+            <strong>Caller key for this route</strong>
+            <p>
+              {draft.require_caller_key
+                ? "Only callers presenting a valid key can request this route."
+                : "Without a key, an app needs a matching network or default policy that grants this route. A named caller key identifies the app directly."}
+            </p>
+          </div>
           <Switch
-            checked={draft.enabled}
-            onChange={() => set({ ...draft, enabled: !draft.enabled })}
-            label="Enable route"
-          />
-          <button
-            type="button"
-            className="icon-button"
-            onClick={onClose}
-            aria-label="Back to routes"
-          >
-            <X size={18} />
-          </button>
-        </div>
-      </div>
-      <div className="field-pair">
-        <Field label="Route name" hint="The stable name your caller uses.">
-          <input
-            required
-            value={draft.name}
-            placeholder="e.g. research"
-            onChange={(e) => set({ ...draft, name: e.target.value })}
-          />
-        </Field>
-        <Field label="Purpose">
-          <input
-            placeholder="What this route is for"
-            value={draft.purpose}
-            onChange={(e) => set({ ...draft, purpose: e.target.value })}
-          />
-        </Field>
-      </div>
-      <div className="setting-row">
-        <div>
-          <strong>Caller key for this route</strong>
-          <p>
-            {draft.require_caller_key
-              ? "Only callers presenting a valid key can request this route."
-              : "Callers without a key may request this route when their other permissions allow it."}
-          </p>
-        </div>
-        <Switch
-          label="Require a caller key for this route"
-          checked={draft.require_caller_key}
-          onChange={() =>
-            set({
-              ...draft,
-              require_caller_key: !draft.require_caller_key,
-            })
-          }
-        />
-      </div>
-      <Selection
-        label="Primary"
-        value={draft.primary}
-        onChange={(primary) => set({ ...draft, primary })}
-        engines={engines}
-      />
-      <div className="stage-connection">
-        <ArrowDown size={17} />
-        <span>If the primary cannot serve the request</span>
-      </div>
-      {draft.fallback ? (
-        <>
-          <Selection
-            label="Backup"
-            value={draft.fallback}
-            onChange={(fallback) => set({ ...draft, fallback })}
-            engines={engines}
-          />
-          <button
-            type="button"
-            className="text-button"
-            onClick={() => set({ ...draft, fallback: null })}
-          >
-            Remove backup
-          </button>
-        </>
-      ) : (
-        <button
-          type="button"
-          className="add-backup"
-          onClick={() =>
-            set({
-              ...draft,
-              fallback: {
-                kind: "cloud",
-                engine_ids: [],
-                model_patterns: ["*"],
-                tags: [],
-              },
-            })
-          }
-        >
-          <Plus size={17} />
-          <span>
-            Add a backup
-            <small>
-              Used only when primary candidates fail or are unavailable.
-            </small>
-          </span>
-        </button>
-      )}
-      <Field label="When several models qualify">
-        <Select
-          value={draft.strategy}
-          onChange={(strategy) =>
-            set({ ...draft, strategy: strategy as Route["strategy"] })
-          }
-        >
-          <option value="least_busy">Choose the least busy engine</option>
-          <option value="ordered">Follow the selected engine order</option>
-        </Select>
-      </Field>
-      <details className="advanced">
-        <summary>
-          <SlidersHorizontal size={15} />
-          Request defaults
-        </summary>
-        <Field
-          label="Thinking"
-          hint="Applied only when the caller leaves the option unset."
-        >
-          <Select
-            value={String(
-              (
-                draft.defaults.chat_template_kwargs as
-                  { thinking?: boolean } | undefined
-              )?.thinking ?? "default",
-            )}
-            onChange={(v) =>
+            label="Require a caller key for this route"
+            checked={draft.require_caller_key}
+            onChange={() =>
               set({
                 ...draft,
-                defaults: {
-                  ...draft.defaults,
-                  chat_template_kwargs: {
-                    ...((draft.defaults.chat_template_kwargs as object) || {}),
-                    thinking: v === "default" ? undefined : v === "true",
-                  },
+                require_caller_key: !draft.require_caller_key,
+              })
+            }
+          />
+        </div>
+        <Selection
+          label="Primary"
+          value={draft.primary}
+          onChange={(primary) => set({ ...draft, primary })}
+          engines={engines}
+        />
+        <div className="stage-connection">
+          <ArrowDown size={17} />
+          <span>If the primary cannot serve the request</span>
+        </div>
+        {draft.fallback ? (
+          <>
+            <Selection
+              label="Backup"
+              value={draft.fallback}
+              onChange={(fallback) => set({ ...draft, fallback })}
+              engines={engines}
+            />
+            <button
+              type="button"
+              className="text-button"
+              onClick={() => set({ ...draft, fallback: null })}
+            >
+              Remove backup
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            className="add-backup"
+            onClick={() =>
+              set({
+                ...draft,
+                fallback: {
+                  kind: "cloud",
+                  engine_ids: [],
+                  model_patterns: ["*"],
+                  tags: [],
                 },
               })
             }
           >
-            <option value="default">Engine default</option>
-            <option value="true">Enabled</option>
-            <option value="false">Disabled</option>
+            <Plus size={17} />
+            <span>
+              Add a backup
+              <small>
+                Used only when primary candidates fail or are unavailable.
+              </small>
+            </span>
+          </button>
+        )}
+        <Field label="When several models qualify">
+          <Select
+            value={draft.strategy}
+            onChange={(strategy) =>
+              set({ ...draft, strategy: strategy as Route["strategy"] })
+            }
+          >
+            <option value="least_busy">Choose the least busy engine</option>
+            <option value="ordered">Follow the selected engine order</option>
           </Select>
         </Field>
-      </details>
-      {error && (
-        <p role="alert" className="error">
-          {error}
-        </p>
-      )}
-      <footer className="editor-footer">
-        <button type="button" className="danger text-button" onClick={onDelete}>
-          <Trash2 size={15} />
-          Remove route
-        </button>
-        <button
-          className="primary"
-          disabled={
-            busy || (!changed && config.routes.some((r) => r.id === draft.id))
-          }
-        >
-          <Save size={15} />
-          {busy ? "Saving…" : "Save policy"}
-        </button>
-      </footer>
-      <section className="explain">
-        <h3>Where would a request go?</h3>
-        <p className="hint">
-          Check the saved policy against a caller's permissions and the current
-          catalog.
-        </p>
-        <div className="inline-control">
-          <Select label="Preview caller" value={client} onChange={setClient}>
-            <option value="">Choose a caller</option>
-            {config.clients.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </Select>
-          <button
-            type="button"
-            disabled={!client || changed}
-            onClick={async () => {
-              try {
-                setDecision(
-                  await post<Decision>("/api/v1/explain", {
-                    client_id: client,
-                    payload: { model: draft.name },
-                  }),
-                );
-              } catch (err) {
-                setError(String(err));
-              }
-            }}
+        <details className="advanced">
+          <summary>
+            <SlidersHorizontal size={15} />
+            Request defaults
+          </summary>
+          <Field
+            label="Thinking"
+            hint="Applied only when the caller leaves the option unset."
           >
-            Show decision
-          </button>
-        </div>
-        {decision && <DecisionView decision={decision} />}
-        <div className="trial-controls">
-          <button
-            type="button"
-            disabled={!client || changed || trying}
-            onClick={async () => {
-              setTrying(true);
-              setTrial("");
-              try {
-                const result = await post<{
-                  choices: {
-                    message: { content?: string; reasoning_content?: string };
-                  }[];
-                }>("/api/v1/try-route", {
-                  client_id: client,
-                  route: draft.name,
-                });
-                setTrial(
-                  result.choices?.[0]?.message?.content ||
-                    result.choices?.[0]?.message?.reasoning_content ||
-                    "The engine returned a response.",
-                );
-              } catch (err) {
-                setError(String(err instanceof Error ? err.message : err));
-              } finally {
-                setTrying(false);
+            <Select
+              value={String(
+                (
+                  draft.defaults.chat_template_kwargs as
+                    { thinking?: boolean } | undefined
+                )?.thinking ?? "default",
+              )}
+              onChange={(v) =>
+                set({
+                  ...draft,
+                  defaults: {
+                    ...draft.defaults,
+                    chat_template_kwargs: {
+                      ...((draft.defaults.chat_template_kwargs as object) ||
+                        {}),
+                      thinking: v === "default" ? undefined : v === "true",
+                    },
+                  },
+                })
               }
-            }}
-          >
-            {trying ? "Waiting for a response…" : "Try this route"}
-          </button>
-          <p className="hint">
-            Sends a short greeting through this caller's saved permissions.
+            >
+              <option value="default">Engine default</option>
+              <option value="true">Enabled</option>
+              <option value="false">Disabled</option>
+            </Select>
+          </Field>
+        </details>
+        {error && (
+          <p role="alert" className="error">
+            {error}
           </p>
-          {trial && <p className="trial-result">{trial}</p>}
-        </div>
-      </section>
-    </form>
+        )}
+        <footer className="editor-footer">
+          {baseline && (
+            <button
+              type="button"
+              className="danger text-button"
+              disabled={busy}
+              onClick={() => setConfirmRemoval(true)}
+            >
+              <Trash2 size={15} />
+              Remove route
+            </button>
+          )}
+          <button
+            className="primary"
+            disabled={busy || (!changed && !!baseline)}
+          >
+            <Save size={15} />
+            {busy ? "Saving…" : "Save route"}
+          </button>
+        </footer>
+      </form>
+      {baseline && confirmRemoval && (
+        <Dialog
+          title={`Remove route ${baseline.name}?`}
+          onClose={() => setConfirmRemoval(false)}
+        >
+          <div className="dialog-body">
+            <p>
+              Apps using this name will lose the route. Existing permission
+              rules will still apply if the name is reused.
+            </p>
+            {changed && <p>Your unsaved edits will also be discarded.</p>}
+            <RouteImpact config={config} route={baseline} topology={topology} />
+          </div>
+          <footer>
+            <button disabled={busy} onClick={() => setConfirmRemoval(false)}>
+              Keep route
+            </button>
+            <button className="danger" disabled={busy} onClick={removeRoute}>
+              {busy ? "Removing…" : "Confirm removal"}
+            </button>
+          </footer>
+        </Dialog>
+      )}
+    </>
+  );
+}
+
+function RouteImpact({
+  config,
+  route,
+  topology,
+}: {
+  config: Config;
+  route: Route;
+  topology?: RouteMap;
+}) {
+  // The server evaluates route patterns. Account levels have no preview
+  // edges, so flag custom patterns for review rather than guessing a match.
+  const affected = new Set<string>();
+  const possible = new Set<string>();
+  for (const rule of [...config.clients, ...config.account_levels]) {
+    const isPolicy = "enabled" in rule;
+    const label = (isPolicy ? "Policy · " : "Account level · ") + rule.name;
+    if (isPolicy && topology?.policy_routes) {
+      const matches = topology.policy_routes.some(
+        (edge) => edge.route_id === route.id && edge.policy_id === rule.id,
+      );
+      if (matches) affected.add(label);
+      continue;
+    }
+    for (const pattern of rule.route_names) {
+      if (pattern === route.name || pattern === "*") {
+        affected.add(label);
+        possible.delete(label);
+        break;
+      }
+      if (/[*?[]/.test(pattern)) possible.add(label);
+    }
+  }
+  return (
+    <>
+      <h3>Access rules that include this route</h3>
+      <p>
+        {Array.from(affected).join(", ") || "No matching named rules found."}
+      </p>
+      {possible.size > 0 && (
+        <p>Check custom patterns in {Array.from(possible).join(", ")}.</p>
+      )}
+    </>
   );
 }
