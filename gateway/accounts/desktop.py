@@ -117,7 +117,15 @@ def desktop_router(portal) -> APIRouter:
                         "size": path.stat().st_size,
                     }
                 )
-        return {"files": files}
+        result = {"files": files}
+        if files:
+            try:
+                result["desktop_base_url"] = setup_address(request)
+            except HTTPException as error:
+                if error.status_code != 409:
+                    raise
+                # A listing remains useful when enrollment needs HTTPS.
+        return result
 
     @router.get("/downloads/{name}")
     async def require_post(request: Request, name: str):

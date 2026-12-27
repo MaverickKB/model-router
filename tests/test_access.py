@@ -207,6 +207,9 @@ async def test_desktop_packages_require_session_and_known_filename(
         assert (await browser.post(url, json=unknown)).status_code == 409
         monkeypatch.setenv("MODEL_ROUTER_PUBLIC_URL", "https://router.example.org")
 
+        listing = (await browser.get(path)).json()
+        assert listing["desktop_base_url"] == "https://router.example.org/v1"
+
         async def download():
             response = await browser.post(url, json=body)
             assert response.status_code == 200, response.text[:150]

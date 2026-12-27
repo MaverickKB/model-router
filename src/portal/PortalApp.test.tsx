@@ -628,6 +628,7 @@ it("discards stale chat on an account change and offers only available packages"
     },
     "GET /api/v1/portal/downloads": () => ({
       body: {
+        desktop_base_url: "http://192.168.1.10:8080/v1",
         files: [
           {
             url: "/api/v1/portal/downloads/desktop.zip",
@@ -647,6 +648,10 @@ it("discards stale chat on an account change and offers only available packages"
   await user.click(screen.getByRole("button", { name: "Downloads" }));
   expect(await screen.findByRole("button", { name: /Windows/ })).toBeEnabled();
   expect(screen.getByText(/one-time setup code/)).toBeVisible();
+  expect(screen.getByText("http://192.168.1.10:8080/v1")).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: "Copy desktop address" }),
+  ).toBeVisible();
   expect(
     screen.getByRole("button", { name: "Download config.yaml" }),
   ).toBeEnabled();

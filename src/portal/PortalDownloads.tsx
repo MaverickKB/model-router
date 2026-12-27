@@ -19,6 +19,7 @@ export function PortalDownloads({
   onKeys: () => void;
 }) {
   const [packages, setPackages] = useState<Package[] | null>(null);
+  const [desktopUrl, setDesktopUrl] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const routes = chatRoutes(me);
@@ -27,10 +28,16 @@ export function PortalDownloads({
   const ready = routes.some((entry) => entry.name === route);
   useEffect(() => {
     const controller = new AbortController();
-    api<{ files: Package[] }>("/api/v1/portal/downloads", {
-      signal: controller.signal,
-    })
-      .then((data) => setPackages(data.files))
+    api<{ files: Package[]; desktop_base_url?: string }>(
+      "/api/v1/portal/downloads",
+      {
+        signal: controller.signal,
+      },
+    )
+      .then((data) => {
+        setPackages(data.files);
+        setDesktopUrl(data.desktop_base_url || "");
+      })
       .catch((err) => {
         if (!controller.signal.aborted) setError(err.message);
       });
@@ -143,6 +150,15 @@ export function PortalDownloads({
             Conversations and optional memory stay in your local profile.
             Enabling recall sends selected notes with your requests.
           </p>
+          {desktopUrl && (
+            <>
+              <p>
+                Replacing a key? Use this desktop address to reopen the same
+                workspace.
+              </p>
+              <CopyValue value={desktopUrl} label="Copy desktop address" />
+            </>
+          )}
           <div className="download-links">
             {packages.map((file) => (
               <button
