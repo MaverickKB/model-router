@@ -125,6 +125,16 @@ class Store:
               level_id TEXT NOT NULL,
               status TEXT NOT NULL CHECK (status IN ('pending','active','suspended')),
               created REAL NOT NULL, activated_at REAL, last_login REAL);
+            CREATE TABLE IF NOT EXISTS payment_settings (id INTEGER PRIMARY KEY, body TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS billing_plans (account_id TEXT PRIMARY KEY, body TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS billing_ledger (
+              reference TEXT PRIMARY KEY, account_id TEXT NOT NULL, ts REAL NOT NULL, body TEXT NOT NULL);
+            CREATE INDEX IF NOT EXISTS billing_history ON billing_ledger(account_id, ts);
+            CREATE TABLE IF NOT EXISTS billing_orders (
+              id TEXT PRIMARY KEY, account_id TEXT NOT NULL, provider TEXT NOT NULL,
+              remote_id TEXT UNIQUE, status TEXT NOT NULL, body TEXT NOT NULL);
+            CREATE UNIQUE INDEX IF NOT EXISTS billing_open ON billing_orders(account_id)
+              WHERE status IN ('pending','active');
             CREATE TABLE IF NOT EXISTS account_mail (id INTEGER PRIMARY KEY, body TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS account_emails (account_id TEXT PRIMARY KEY, address TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS account_credentials (
@@ -192,6 +202,12 @@ class Store:
               estimated_tokens INTEGER NOT NULL DEFAULT 0, requests INTEGER NOT NULL DEFAULT 0,
               PRIMARY KEY (principal, source_key, model, window_start, window_seconds));
             CREATE INDEX IF NOT EXISTS model_usage_window ON model_usage(window_start);
+            CREATE TABLE IF NOT EXISTS private_model_usage (
+              principal TEXT NOT NULL, model TEXT NOT NULL, alias TEXT NOT NULL,
+              window_start REAL NOT NULL, prompt INTEGER NOT NULL, completion INTEGER NOT NULL,
+              estimated INTEGER NOT NULL, requests INTEGER NOT NULL,
+              PRIMARY KEY(principal,model,alias,window_start));
+            CREATE INDEX IF NOT EXISTS private_model_window ON private_model_usage(window_start);
             CREATE INDEX IF NOT EXISTS model_usage_source ON model_usage(source_key);
             -- Token totals per account API key, so the portal can show which
             -- of a person's keys spent what.
@@ -1027,8 +1043,12 @@ class Store:
                 )
             ]
             with self.db:
+                if self.db.execute("SELECT 1 FROM billing_plans WHERE account_id=?", (account_id,)).fetchone():
+                    raise ValueError("Close billing before deleting this account.")
                 self.db.execute("DELETE FROM accounts WHERE id=?", (account_id,))
                 for table in (
+                    "billing_ledger",
+                    "billing_orders",
                     "account_credentials",
                     "account_emails",
                     "account_activations",
@@ -1682,6 +1702,7 @@ class Store:
         prompt_tokens: int,
         completion_tokens: int,
         estimated_tokens: int,
+        *, alias: str | None = None,
     ) -> None:
         """Add one request's tokens to a principal/source/model window."""
         with self.lock:
@@ -1701,6 +1722,33 @@ class Store:
                     "DELETE FROM model_usage WHERE window_start + window_seconds < ?",
                     (time.time() - USAGE_RETENTION_SECONDS,),
                 )
+                if alias and principal.startswith("account:"):
+                    self.db.execute(
+                        "INSERT INTO private_model_usage VALUES(?,?,?,?,?,?,?,1)"
+                        " ON CONFLICT(principal,model,alias,window_start) DO UPDATE SET"
+                        " prompt=prompt+excluded.prompt, completion=completion+excluded.completion,"
+                        " estimated=estimated+excluded.estimated, requests=requests+1",
+                        (principal, model, alias, window_start, prompt_tokens, completion_tokens, estimated_tokens),
+                    )
+                    self.db.execute("DELETE FROM private_model_usage WHERE window_start < ?",
+                                    (time.time()-USAGE_RETENTION_SECONDS-window_seconds,))
+
+    def private_model_ranges(self, principal, now):
+        starts = self._range_starts(now)
+        with self.lock:
+            rows = self.db.execute(
+                "SELECT model,alias,window_start,prompt,completion,estimated,requests"
+                " FROM private_model_usage WHERE principal=? AND window_start>=?",
+                (principal, starts["month"]),
+            ).fetchall()
+        grouped = {}
+        for model, alias, start, prompt, completion, estimated, count in rows:
+            key = (model, alias)
+            if key not in grouped:
+                grouped[key] = self._empty_ranges()
+            totals = self._usage_totals(prompt, completion, estimated, count)
+            self._fold_window(grouped[key], start, totals, starts)
+        return grouped
 
     def record_key_usage(
         self,

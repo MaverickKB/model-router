@@ -171,7 +171,7 @@ class AccountSlots:
 
 @dataclass
 class Refusal:
-    code: Literal["token_budget_exceeded", "concurrency_limit_exceeded"]
+    code: Literal["token_budget_exceeded", "concurrency_limit_exceeded", "billing_limit"]
     message: str
     retry_after: int | None
 

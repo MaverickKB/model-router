@@ -386,6 +386,14 @@ class NativeOwner:
                 else:
                     raise NativeFault("native_status_uncertain")
                 await self._release()
+                if route.hide_served_model:
+                    from .model_visibility import public_document
+
+                    return Response(
+                        public_document(raw, route.name, body["model"], failed=phase != "completed"),
+                        status_code=response.status_code, media_type="application/json",
+                        headers={"Cache-Control": "no-store", "x-router-model": route.name, "x-router-request": job},
+                    )
                 return Response(bytes(raw), status_code=response.status_code, media_type="application/json",
                                 headers={"Cache-Control": "no-store", "x-router-engine": engine.id,
                                          "x-router-model": body["model"], "x-router-request": job,

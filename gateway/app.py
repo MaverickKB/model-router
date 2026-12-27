@@ -37,7 +37,7 @@ from .performance import summarize
 from .proxy import Proxy, require_origin_route
 from .systemone_native import NativeOwner
 from .adapters.jevos_native import MAX_BODY as NATIVE_BODY_LIMIT
-from .routing import client_reason, decide, matches, route_requires_caller_key
+from .routing import client_reason, decide, hidden_ids, matches, route_requires_caller_key
 from .schema import Configuration, Engine
 from .security.body_limit import BodyLimit
 from .usage_principals import resolve as resolve_principal
@@ -860,6 +860,7 @@ def create_app(state_dir: str | None = None, background=True, transport=None, sp
                     row["max_concurrency"] = capacity
                 data.append(row)
         seen = {row["id"] for row in data}
+        seen.update(hidden_ids(config, views, client))
         for engine in views if client.allow_direct_models else []:
             if engine["status"] != "available" or engine["protocol"] == "xai_tts":
                 continue

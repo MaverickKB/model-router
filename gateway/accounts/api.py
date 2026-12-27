@@ -12,11 +12,12 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import Field, field_validator
 
-from ..routing import decide, matches
+from ..routing import decide, matches, private_routes
 from ..schema import AccountLevel, Configuration, Record
 from ..security.credentials import verify
 from ..store import Store
 from ..usage_report import account_report, portal_usage
+from .payments import admin_payments, portal_payments, view as billing_view
 from .devices import PEER_RULE, canonical_address, peer_bound, shadowing
 from .limits import AccountLimits
 from .mail import AccountMail, add_mail_routes, mailbox
@@ -187,7 +188,7 @@ def level_view(
             for route in config.routes
             if route.enabled and matches(route.name, level.route_names)
         ],
-        "model_patterns": level.model_patterns,
+        "model_patterns": [] if any(private_routes(config, principal)) else level.model_patterns,
         "allow_cloud": level.allow_cloud,
         "allow_direct_models": level.allow_direct_models,
         "token_budget": level.token_budget.model_dump() if level.token_budget else None,
@@ -229,6 +230,7 @@ def admin_router(store: Store, identity, discovery, proxy, portal=None) -> APIRo
 
     mail = AccountMail(store)
     add_mail_routes(router, identity, mail)
+    admin_payments(router, identity, proxy.billing)
 
     def summaries(accounts: list[dict]) -> list[dict]:
         config, now = store.config(), time.time()
@@ -382,7 +384,10 @@ def admin_router(store: Store, identity, discovery, proxy, portal=None) -> APIRo
     async def delete_account(account_id: str, request: Request):
         await identity.require_operator(request, True)
         existing(account_id)
-        await asyncio.to_thread(store.delete_account, account_id)
+        try:
+            await asyncio.to_thread(store.delete_account, account_id)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from None
         return {"ok": True}
 
     @router.delete("/accounts/{account_id}/keys/{key_id}")
@@ -433,6 +438,8 @@ def admin_router(store: Store, identity, discovery, proxy, portal=None) -> APIRo
 
 def portal_router(store: Store, identity, portal, discovery, proxy) -> APIRouter:
     router = APIRouter(dependencies=[Depends(private_response)])
+
+    portal_payments(router, portal, proxy.billing)
 
     @router.get("/status")
     async def status(request: Request):
@@ -517,6 +524,7 @@ def portal_router(store: Store, identity, portal, discovery, proxy) -> APIRouter
             "usage": proxy.limits.snapshot(account["id"], level, now)
             if level
             else None,
+            "billing": billing_view(proxy.billing, account["id"]),
             "keys": keys,
             "devices": {"observed": observed, "registered": registered},
             "source_address": request.client.host if request.client else "",

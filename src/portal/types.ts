@@ -73,6 +73,7 @@ export interface RegisteredDevice {
   shadowed: boolean;
 }
 export interface PortalMe {
+  billing?: import("../Billing").Balance;
   authenticator_enabled?: boolean;
   account: PortalAccount;
   level: PortalLevel | null;

@@ -12,6 +12,7 @@ from fnmatch import fnmatchcase
 from .accounts.limits import REPORTING_WINDOW_SECONDS, window_start
 from .accounts.principal import level_for
 from .schema import Configuration, ModelPrice
+from .routing import matches, private_routes
 from .store import Store
 
 RANGE_NAMES = ("day", "week", "month", "all_time")
@@ -350,11 +351,38 @@ def account_report(store: Store, config: Configuration, account: dict,
 def portal_usage(store: Store, config: Configuration, account: dict,
                  now: float, limits=None) -> dict:
     """What a signed-in account holder may see about their own spend."""
-    report = account_report(store, config, account, now, limits)
+    # Take both readings under one lock so a concurrent completion cannot
+    # appear in the real totals without its corresponding private route.
+    with store.lock:
+        report = account_report(store, config, account, now, limits)
+        private = store.private_model_ranges("account:" + account["id"], now)
+    real = {entry["model"]: entry for entry in report["models"]}
+    public = {}
+    for (model, alias), ranges in private.items():
+        merge_models(public, [{"model": alias, **ranges}])
+        if model in real:
+            for period in RANGE_NAMES:
+                for key, count in ranges[period].items():
+                    real[model][period][key] -= count
+    # Older records have no route attribution. Suppress matching names
+    # without assigning those requests to a route they may never have used.
+    level = level_for(config, account["level_id"])
+    patterns = []
+    if level:
+        for route in private_routes(config, level):
+            patterns.extend(route.primary.model_patterns)
+            if route.fallback:
+                patterns.extend(route.fallback.model_patterns)
+    for model, entry in real.items():
+        if entry["all_time"]["requests"] <= 0:
+            continue
+        if matches(model, patterns):
+            entry["model"] = "Other usage"
+        merge_models(public, [entry])
     return {
         "generated_at": now,
         "ranges": report["ranges"],
-        "models": report["models"],
+        "models": sorted(public.values(), key=lambda row: -row["all_time"]["total_tokens"]),
         "charge": report["charge"],
         "budget": report["budget"],
         "live": report["live"],

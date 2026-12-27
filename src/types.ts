@@ -61,6 +61,7 @@ export interface Route {
   fallback: Selector | null;
   strategy: "ordered" | "least_busy";
   require_caller_key: boolean;
+  hide_served_model?: boolean;
   defaults: Record<string, unknown>;
 }
 export interface Client {

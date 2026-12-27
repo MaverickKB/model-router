@@ -1,3 +1,4 @@
+import { PaymentSettings } from "./PaymentSettings";
 import "./settings.css";
 import { SlidersHorizontal } from "lucide-react";
 import { useState } from "react";
@@ -36,7 +37,14 @@ export function SettingsPage({
   initialSection?: Section;
   focusDiscoveryTargets?: boolean;
 }) {
-  const [section, setSection] = useState<Section>(initialSection);
+  const [section, showSection] = useState<Section>(initialSection);
+  const [billingOpened, setBillingOpened] = useState(
+    initialSection === "Billing",
+  );
+  function setSection(next: Section) {
+    if (next === "Billing") setBillingOpened(true);
+    showSection(next);
+  }
   return (
     <section className="settings-page">
       <div className="section-heading">
@@ -118,6 +126,9 @@ export function SettingsPage({
         aria-labelledby="settings-tab-Billing"
         hidden={section !== "Billing"}
       >
+        {billingOpened && (
+          <PaymentSettings currency={config.pricing[0]?.currency || "USD"} />
+        )}
         <BillingSettings config={config} save={save} />
       </div>
       <div

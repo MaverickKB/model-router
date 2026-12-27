@@ -100,6 +100,36 @@ Counts come from the engine's `usage` report. For streamed requests from account
 
 Limits are enforced per router process, exactly like engine capacity. A multi-process deployment enforces each process's share independently.
 
+### Customer-facing model names
+
+In **Routes**, edit a route, turn on **Show only the route name** and save. Give the route a customer-facing name and description. Clients can keep that name as engines, models and fallback choices change. The switch starts off on every route.
+
+A protected route uses its name for chat and completion metadata, streaming responses, the model receipt header and the user's usage breakdown. The router drops the engine header, fingerprints and upstream error details. Operators still see the actual destination in Traffic and Usage. Prices use the actual model. Protected history keeps its route label after a switch is turned off. Matching historical usage without a recorded route appears as **Other usage** while protection applies.
+
+For callers with this route, matching primary and fallback model IDs are excluded from direct discovery and direct requests. A broad selector can cover the entire catalog. Check each customer's route permissions, disable unnecessary direct access, and review other routes that reach the same engines. This option controls router metadata. Generated text, tool arguments, custom results and operator-written descriptions can still name models.
+
+### Account billing
+
+Open **Settings → Billing**. Every account starts with billing off. Level limits still apply, and all keys and registered devices on an account share its balance.
+
+1. For monetary plans, save input and output prices per million tokens at the bottom of the page. Use an exact model ID or a pattern. Include fallback models. A missing price or mismatched currency blocks that model for monetary plans.
+2. Choose a user under **Account billing**. Metered API accrues charges after use. Prepaid sells a fixed allowance. Subscription grants a fresh allowance per paid month. Select money or whole tokens for the last two options and set the purchase price separately. Disable checkout on a plan for manual billing.
+3. Save the plan. Prepaid and subscription access start empty. Use **Record manual credit** with a unique receipt reference for offline payments. A manual subscription covers 30 days. Changing a plan closes its prior balance and paid period, so settle outstanding amounts first.
+4. In the portal, users see the balance, active reservations and recent transactions. They can purchase credit, pay whole cents of metered charges, subscribe and cancel renewal. Any paid period remains usable through its end. Subscription credit expires without rollover. Suspended users can have their renewal canceled by an operator.
+
+The router reserves estimated input plus the requested maximum output per active request. With no output limit supplied on prepaid or subscription requests, the router uses up to 1,024 output tokens subject to remaining funds. It settles against reported counts or labels estimates when the engine omits counts. Amounts use the rates saved when the destination was selected. Posted debits are capped at available prepaid funds. The operator bears any excess when estimates fall short. Use one process per state directory and keep the database and encryption key backed up separately.
+
+#### Optional hosted payments
+
+Online checkout starts off. Check provider minimum charges and use a supported two-decimal checkout currency (USD, EUR, GBP, CAD, AUD, NZD, CHF, SGD or HKD). Use an isolated installation for test or sandbox payments because they grant usable credit there.
+
+1. Require operator sign-in, secure the portal with HTTPS, and keep management routes private. In **Online payments**, choose Stripe (default) or PayPal and enter the public HTTPS origin without a path.
+2. Register the displayed webhook URL and event list with that provider. Permit external POST requests to that callback, preserving the raw request body and signature headers. Stripe needs a secret key and webhook signing secret. PayPal needs a client ID, client secret and webhook ID. For PayPal subscriptions, supply the ID of an active matching monthly plan with unlimited regular cycles, no trial, no setup fee and no extra tax.
+3. Save the credentials, enable online checkout and verify a purchase and renewal in the provider's test environment. Before using live payments, configure live credentials and callbacks on the production router. Saved secrets are encrypted. Changing the selected provider affects new purchases. Keep both sets of callbacks and credentials working until existing subscriptions have ended.
+4. A verified payment updates the account. Returning to the portal alone grants nothing. Refresh the balance after confirmation. If a request timed out, resume the same checkout. Before closing a pending checkout manually, verify in the provider dashboard that it expired or was voided without payment. Review refunds, disputes and taxes separately with the provider. The router does not automate those adjustments.
+
+See [Stripe subscription events](https://docs.stripe.com/billing/subscriptions/webhooks), [Stripe signature verification](https://docs.stripe.com/webhooks/signature), [PayPal subscriptions](https://developer.paypal.com/docs/api/subscriptions/v1/) and [PayPal webhooks](https://developer.paypal.com/docs/api/webhooks/v1/).
+
 ### Self-service portal
 
 The portal is the account holder's side of user accounts, served from the same build as the console at `/portal` and backed by `/api/v1/portal/…`. A person opens the activation link the administrator handed over, chooses a password (12 to 256 characters, anything except their own username) and is signed in; that one use consumes the link, and a refused password leaves it usable. Afterwards they sign in with username and password. Signed in, `GET /api/v1/portal/me` shows their account and level: the routes the level allows and whether each is ready right now (the same answer `/v1/models` gives their keys), model and cloud permissions, the token budget and concurrency limit with current-window usage, their keys, and the connections recently seen using their keys. They can create named API keys (`POST /api/v1/portal/keys`, up to 20 per account; the key is shown once and works on `/v1` exactly as the level allows), revoke a key, change their password (`PUT /api/v1/portal/password`, which signs out every other browser and leaves API keys untouched) and sign out.
@@ -124,7 +154,7 @@ Portal sessions are separate from operator sessions: a different cookie (`router
 
 **Connect an app.** Open the activation link and choose a password. Under **API keys**, name the app and select **Create key**. Copy the key, base URL and a ready model name into the app. Save the key securely before selecting **I saved the key**. Send a short request, then open **Usage** and select **Refresh usage**. Match the key name and short ID to its request count. If a key is lost, create a replacement, update the app, verify its first request and revoke the old key.
 
-**Read the budget.** Every key on your account shares its limits. Available tokens exclude both finished usage and reservations for active requests. A reservation is an estimate that the router adjusts when a request ends. If all slots or remaining tokens are held, check again when work finishes. If the budget is spent, wait until the displayed reset. An unlimited account still shows usage. History periods use UTC calendar days, independent of the budget window. Change the period to compare totals by key and model. Estimated prices are for reporting only.
+**Read the budget.** Every key on your account shares its limits. Available tokens exclude both finished usage and reservations for active requests. A reservation is an estimate that the router adjusts when a request ends. If all slots or remaining tokens are held, check again when work finishes. If the budget is spent, wait until the displayed reset. An unlimited account still shows usage. History periods use UTC calendar days, independent of the budget window. Change the period to compare totals by key and model. Usage reports estimate costs at current prices. The Overview balance shows posted charges.
 
 **Manage access.** Devices shows recent connections and, when enabled, device registration. Account lets you change your password or sign out. A password change signs out other browsers and keeps your API keys working.
 

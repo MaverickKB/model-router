@@ -1,3 +1,4 @@
+import { Billing } from "../Billing";
 import { CopyValue } from "../CopyValue";
 import { KeyRound } from "lucide-react";
 
@@ -26,6 +27,7 @@ export function PortalOverview({
           </p>
         </div>
       </div>
+      {me.billing && <Billing plan={me.billing} portal />}
       {me.usage && (
         <div className="permission-group">
           <h2>Account usage</h2>

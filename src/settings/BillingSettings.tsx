@@ -64,10 +64,10 @@ export function BillingSettings({
         <div>
           <h3 id="billing-heading">Model prices</h3>
           <p className="hint">
-            Prices turn recorded token counts into an estimated charge on the
-            Usage page and in the portal. They never block a request and never
-            change routing. A pattern such as <code>DeepSeek-*</code> matches
-            any model name that fits; an exact name wins over a pattern.
+            Monetary plans use the price at request time. Usage reports estimate
+            historical costs using current prices. A pattern such as{" "}
+            <code>DeepSeek-*</code> matches any model name that fits; an exact
+            name wins over a pattern.
           </p>
         </div>
         <button type="button" onClick={() => setPrices([...draft, newPrice()])}>

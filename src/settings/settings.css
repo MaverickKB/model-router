@@ -157,3 +157,27 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+.payment-settings {
+  margin-bottom: 28px;
+  overflow-wrap: anywhere;
+}
+.payment-settings .settings-form {
+  display: grid;
+  margin-top: 16px;
+  gap: 14px;
+}
+.payment-settings .field {
+  min-width: 0;
+}
+.payment-settings .section-row .field {
+  flex: 1 1 220px;
+}
+.payment-settings .permission-group {
+  margin-block: 18px;
+}
+.payment-settings [role="alert"] {
+  color: #ff9999;
+}
+.payment-settings [role="status"] {
+  color: var(--green);
+}

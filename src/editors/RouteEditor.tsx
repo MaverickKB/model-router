@@ -236,6 +236,24 @@ export function RouteEditor({
             }
           />
         </div>
+        <div className="setting-row">
+          <div>
+            <strong>Show only the route name</strong>
+            <p>
+              Use the route name in API responses and customer usage history.
+              Hide matching backend IDs from direct access for callers of this
+              route. Operators still see the actual model. Check the purpose
+              text and other public routes for names you want to keep private.
+            </p>
+          </div>
+          <Switch
+            label="Show only the route name"
+            checked={!!draft.hide_served_model}
+            onChange={() =>
+              set({ ...draft, hide_served_model: !draft.hide_served_model })
+            }
+          />
+        </div>
         <Selection
           label="Primary"
           value={draft.primary}

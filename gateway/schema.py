@@ -282,6 +282,7 @@ class Route(NamedRecord):
     # local and cloud engines, and is deliberately independent of the global
     # operator/session settings below.
     require_caller_key: bool = False
+    hide_served_model: bool = False
     defaults: dict = Field(default_factory=dict)
     # None keeps recovery open until the caller disconnects. Zero disables it.
     recovery_seconds: float | None = Field(default=0, ge=0, le=3600)
@@ -353,11 +354,7 @@ class TokenBudget(Record):
 
 
 class ModelPrice(Record):
-    """Operator-entered price for one served model, used only for reporting.
-
-    Prices never gate a request. They turn recorded token counts into an
-    estimated charge so a budget can be set from real numbers.
-    """
+    """Rates for usage estimates and opt-in monetary account plans."""
 
     model_pattern: str = Field(min_length=1, max_length=200)
     prompt_per_million: float = Field(ge=0)

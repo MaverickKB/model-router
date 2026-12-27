@@ -86,6 +86,27 @@ def selector_reason(selector: Selector, engine: EngineView, model: ModelView) ->
     return ""
 
 
+def private_routes(config, client):
+    for route in config.routes:
+        if route.enabled and route.hide_served_model and matches(route.name, client.route_names):
+            yield route
+
+
+def hidden_ids(config, engines, client):
+    hidden = set()
+    for route in private_routes(config, client):
+        for selector in (route.primary, route.fallback):
+            if selector is None:
+                continue
+            for engine in engines:
+                if selector_engine_reason(selector, engine):
+                    continue
+                for model in engine["models"]:
+                    if matches(model["id"], selector.model_patterns):
+                        hidden.add(model["id"])
+    return hidden
+
+
 def missing_name_error(requested: str, *, route_only: bool = False) -> dict:
     subject = (
         "configured route" if route_only else "configured route or advertised model"
@@ -153,6 +174,10 @@ def decide(
             [("fallback", route.fallback)] if route.fallback else []
         )
     else:
+        if requested in hidden_ids(config, engines, client):
+            return {"candidates": [], "rejections": [], **missing_name_error(
+                requested, route_only=not client.allow_direct_models
+            )}
         if not client.allow_direct_models:
             if not known_exact_model:
                 return {

@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.responses import Response
 from starlette.background import BackgroundTask
 
+from .accounts.billing import Billing
 from .accounts.limits import (
     REPORTING_WINDOW_SECONDS,
     AccountLimits,
@@ -30,6 +31,7 @@ from .debug_capture import DebugBuffer
 from .identity import Identity
 from .durable import durable
 from .performance import ServedTiming
+from .model_visibility import PublicStream, public_document
 from .routing import apply_defaults, decide
 from .schema import Client
 from .store import Store
@@ -139,7 +141,7 @@ class InflightRequest:
                             0, self.observation.background_inflight - 1
                         )
 
-    async def relay(self, first, iterator, finish, observe=None, recoverable=False, watchdog=None):
+    async def relay(self, first, iterator, finish, observe=None, recoverable=False, watchdog=None, presentation=None):
         terminal = CompletionMarker()
         opening = StreamOpening() if recoverable else None
         status, code = "cancelled", None
@@ -159,7 +161,19 @@ class InflightRequest:
                     terminal.feed(chunk)
                     if observe is not None:
                         observe(chunk)
-                    yield chunk
+                    if presentation:
+                        try:
+                            visible = presentation.feed(chunk)
+                            if terminal.complete:
+                                visible += presentation.flush()
+                        except ValueError:
+                            status, code = "failed", 502
+                            yield STREAM_INTERRUPTED
+                            return
+                        if visible:
+                            yield visible
+                    else:
+                        yield chunk
                     if terminal.complete:
                         break
                 if watchdog is None:
@@ -173,6 +187,10 @@ class InflightRequest:
                     except TimeoutError:
                         raise WatchdogTrip("no_progress") from None
 
+            if presentation and not terminal.complete:
+                tail = presentation.flush()
+                if tail:
+                    yield tail
             if opening is not None and not terminal.complete:
                 if opening.comments_only:
                     status = "recovering"
@@ -237,6 +255,7 @@ class Proxy:
         self.origins = None
         # Open windows are preloaded once; the request path never loads one.
         self.limits = AccountLimits()
+        self.billing = Billing(store, self.limits)
         self.limits.ledger.seed(store.open_usage_windows(time.time()))
 
     async def dispatch(self, request: Request, payload: dict, client: Client):
@@ -247,6 +266,7 @@ class Proxy:
             origin.sanitize(payload)
         config = self.store.config()
         route = next((route for route in config.routes if route.name == payload["model"]), None)
+        alias = route.name if route and route.hide_served_model else None
         recovery_seconds = route.recovery_seconds if route and route.enabled else 0
         recovery_enabled = recovery_seconds is None or recovery_seconds > 0
         caller_key_present = getattr(request.state, "caller_key_present", True)
@@ -424,6 +444,8 @@ class Proxy:
 
             def persist():
                 nonlocal terminal_saved
+                if admission is not None:
+                    self.billing.settle(event["id"], usage)
                 self.store.event(event)
                 # A late disconnect may run cleanup again after the commit.
                 terminal_saved = status != "recovering"
@@ -434,7 +456,7 @@ class Proxy:
                 if caller_usage_row is not None:
                     self.store.record_caller_usage(*caller_usage_row)
                 if model_usage_row is not None:
-                    self.store.record_model_usage(*model_usage_row)
+                    self.store.record_model_usage(*model_usage_row, alias=alias)
                 if key_usage_row is not None:
                     self.store.record_key_usage(*key_usage_row)
 
@@ -662,6 +684,14 @@ class Proxy:
                     path = "/completions"
                 else:
                     path = "/chat/completions"
+                if admission is not None:
+                    refusal = self.billing.reserve(
+                        account_id, event["id"], current_config, candidate["model"], body
+                    )
+                    if refusal:
+                        event["limit"] = {"code": refusal.code, "retry_after": None}
+                        await finish("limited", 429)
+                        return JSONResponse(refusal.body(event["id"]), status_code=429)
                 max_inflight = obs.max_inflight or engine.max_inflight
                 attempt_started = time.monotonic()
                 connection = InflightRequest.claim(
@@ -774,6 +804,8 @@ class Proxy:
                         "x-router-model": candidate["model"],
                         "x-router-request": event["id"],
                     }
+                    if alias:
+                        receipt = {"x-router-model": alias, "x-router-request": event["id"], "Cache-Control": "no-store"}
                     response_content_type = upstream.headers.get("content-type", "")
                     is_event_stream = "text/event-stream" in response_content_type.lower()
                     if payload.get("stream") and upstream.is_success and is_event_stream:
@@ -822,9 +854,10 @@ class Proxy:
                                 observe=observe_chunk,
                                 recoverable=recovery_enabled,
                                 watchdog=watchdog,
+                                presentation=PublicStream(alias, candidate["model"], engine.max_response_bytes) if alias else None,
                             ),
                             status_code=upstream.status_code,
-                            media_type=response_content_type,
+                            media_type="text/event-stream" if alias else response_content_type,
                             headers={
                                 **receipt,
                                 "Cache-Control": "no-cache",
@@ -854,6 +887,9 @@ class Proxy:
                         obs.last_success = time.time()
                     await finish("completed" if upstream.is_success else "failed", code)
                     await connection.release()
+                    if alias:
+                        content = public_document(content, alias, candidate["model"], failed=not upstream.is_success)
+                        content_type = "application/json"
                     return Response(
                         content,
                         status_code=code,
