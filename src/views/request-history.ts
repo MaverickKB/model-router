@@ -39,9 +39,13 @@ export function failureReason(job: Job): string {
   if (job.decision.error) return job.decision.error;
   // Rejected alternatives do not explain what happened to a selected model.
   if (job.model) return "";
-  return [...new Set(job.decision.rejections.map((item) => item.reason === "Engine is draining" ? "Engine paused for new requests" : item.reason))]
-    .filter(Boolean)
-    .join("; ");
+  const reasons = new Set<string>();
+  for (const item of job.decision.rejections) {
+    if (!item.reason) continue;
+    if (item.reason === "Engine is draining") reasons.add("Engine paused for new requests");
+    else reasons.add(item.reason);
+  }
+  return [...reasons].join("; ");
 }
 
 export function searchText(job: Job): string {
