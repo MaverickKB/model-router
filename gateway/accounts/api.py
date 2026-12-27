@@ -14,12 +14,13 @@ from pydantic import Field, field_validator
 
 from ..routing import decide, matches
 from ..schema import AccountLevel, Configuration, Record
-from ..store import Store
 from ..security.credentials import verify
+from ..store import Store
+from ..usage_report import account_report, portal_usage
 from .devices import PEER_RULE, canonical_address, peer_bound, shadowing
 from .limits import AccountLimits
+from .mail import AccountMail, add_mail_routes, mailbox
 from .principal import derive_principal, level_for
-from ..usage_report import account_report, portal_usage
 
 USERNAME = re.compile(r"^[a-z0-9][a-z0-9._-]{1,63}$")
 USERNAME_RULE = (
@@ -27,7 +28,14 @@ USERNAME_RULE = (
 )
 
 
+class LinkOptions(Record):
+    send_email: bool = True
+    expected_email: str | None = None
+
+
 class CreateAccount(Record):
+    send_email: bool = True
+    email: str = ""
     username: str
     name: str | None = None
     level_id: str
@@ -39,6 +47,7 @@ class CreateAccount(Record):
 
 
 class UpdateAccount(Record):
+    email: str | None = None
     name: str | None = None
     level_id: str | None = None
     status: Literal["active", "suspended"] | None = None
@@ -143,6 +152,7 @@ def account_summary(
             and account["status"] == "pending"
         ),
         "activation_expires": activation["expires"] if activation else None,
+        "email": store.account_email(account["id"]),
         "authenticator_enabled": store.authenticator_enabled(account["id"]),
         "key_count": len(store.account_keys(account["id"])),
         "device_count": len(store.devices_for(account["id"])),
@@ -217,6 +227,9 @@ async def private_response(response: Response) -> None:
 def admin_router(store: Store, identity, discovery, proxy, portal=None) -> APIRouter:
     router = APIRouter(dependencies=[Depends(private_response)])
 
+    mail = AccountMail(store)
+    add_mail_routes(router, identity, mail)
+
     def summaries(accounts: list[dict]) -> list[dict]:
         config, now = store.config(), time.time()
         return [
@@ -260,7 +273,8 @@ def admin_router(store: Store, identity, discovery, proxy, portal=None) -> APIRo
 
         def provision():
             account = store.create_account(
-                username, body.name or username, body.level_id
+                username, body.name or username, body.level_id,
+                email=mailbox(body.email) if body.email else "",
             )
             token, expires = store.issue_activation(account["id"], "activate")
             return summaries([account])[0], token, expires
@@ -271,7 +285,9 @@ def admin_router(store: Store, identity, discovery, proxy, portal=None) -> APIRo
             raise store_error(exc)
         return {
             "account": account,
-            "activation": activation_link(request, token, expires),
+            "activation": await mail.link(
+                activation_link(request, token, expires), account, "activate", body.send_email
+            ),
         }
 
     @router.put("/accounts/{account_id}")
@@ -298,6 +314,7 @@ def admin_router(store: Store, identity, discovery, proxy, portal=None) -> APIRo
                 store.update_account,
                 account_id,
                 name=body.name,
+                email=mailbox(body.email) if body.email else body.email,
                 level_id=body.level_id,
                 status=status,
             )
@@ -308,22 +325,36 @@ def admin_router(store: Store, identity, discovery, proxy, portal=None) -> APIRo
         return {"account": (await asyncio.to_thread(summaries, [updated]))[0]}
 
     @router.post("/accounts/{account_id}/activation")
-    async def issue_activation(account_id: str, request: Request):
+    async def issue_activation(
+        account_id: str, request: Request, body: LinkOptions | None = None
+    ):
         await identity.require_operator(request, True)
-        account = existing(account_id)
-        if account["status"] == "suspended":
-            raise HTTPException(409, "Enable the account before issuing a link")
-        purpose = "activate" if account["status"] == "pending" else "reset"
-        try:
-            token, expires = await asyncio.to_thread(
-                store.issue_activation, account_id, purpose
-            )
-        except ValueError as exc:
-            raise store_error(exc)
+
+        def issue():
+            # The address shown to the operator must still belong to this
+            # account when the one-time link is created.
+            with store.lock:
+                account = existing(account_id)
+                if account["status"] == "suspended":
+                    raise HTTPException(409, "Enable the account before issuing a link")
+                account["email"] = store.account_email(account_id)
+                if (
+                    body and body.expected_email is not None
+                    and body.expected_email != account["email"]
+                ):
+                    raise HTTPException(409, "Email address changed. Reopen the account to check it.")
+                purpose = "activate" if account["status"] == "pending" else "reset"
+                token, expires = store.issue_activation(account_id, purpose)
+                return account, purpose, token, expires
+
+        account, purpose, token, expires = await asyncio.to_thread(issue)
         # The store dropped the rows; the resolver's map must forget them too.
         if portal is not None:
             portal.drop_account(account_id)
-        return activation_link(request, token, expires)
+        return await mail.link(
+            activation_link(request, token, expires), account, purpose,
+            body is None or body.send_email,
+        )
 
     @router.post("/accounts/{account_id}/recover")
     async def recover_access(account_id: str, body: RecoverAccess, request: Request):
@@ -343,7 +374,7 @@ def admin_router(store: Store, identity, discovery, proxy, portal=None) -> APIRo
             token, expires = store.issue_activation(account_id, "reset", recover_factor=True)
             portal.drop_account(account_id)
         return JSONResponse(
-            activation_link(request, token, expires),
+            await mail.link(activation_link(request, token, expires), account, "recover", False),
             headers={"Cache-Control": "no-store"},
         )
 

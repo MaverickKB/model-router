@@ -125,6 +125,8 @@ class Store:
               level_id TEXT NOT NULL,
               status TEXT NOT NULL CHECK (status IN ('pending','active','suspended')),
               created REAL NOT NULL, activated_at REAL, last_login REAL);
+            CREATE TABLE IF NOT EXISTS account_mail (id INTEGER PRIMARY KEY, body TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS account_emails (account_id TEXT PRIMARY KEY, address TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS account_credentials (
               account_id TEXT PRIMARY KEY, verifier TEXT NOT NULL, updated REAL NOT NULL);
             CREATE TABLE IF NOT EXISTS account_activations (
@@ -940,7 +942,22 @@ class Store:
             raise ValueError("Choose a name of 1 to 100 characters")
         return name
 
-    def create_account(self, username: str, name: str, level_id: str) -> dict:
+    def account_email(self, account_id: str) -> str:
+        with self.lock:
+            row = self.db.execute(
+                "SELECT address FROM account_emails WHERE account_id=?", (account_id,)
+            ).fetchone()
+            return self.cipher.decrypt(row[0]) if row else ""
+
+    def _set_account_email(self, account_id: str, email: str) -> None:
+        self.db.execute("DELETE FROM account_emails WHERE account_id=?", (account_id,))
+        if email:
+            self.db.execute(
+                "INSERT INTO account_emails VALUES (?, ?)",
+                (account_id, self.cipher.encrypt(email)),
+            )
+
+    def create_account(self, username: str, name: str, level_id: str, *, email="") -> dict:
         name = self._account_name(name)
         with self.lock:
             self._require_level(level_id)
@@ -962,11 +979,13 @@ class Store:
                     "INSERT INTO accounts VALUES (?, ?, ?, ?, 'pending', ?, NULL, NULL)",
                     (account_id, username, name, level_id, time.time()),
                 )
+                if email:
+                    self._set_account_email(account_id, email)
             self._load_account_caches()
             return self.account_snapshot(account_id)
 
     def update_account(
-        self, account_id: str, *, name=None, level_id=None, status=None
+        self, account_id: str, *, name=None, level_id=None, status=None, email=None
     ) -> dict:
         if status is not None and status not in ACCOUNT_STATUSES:
             raise ValueError("Unknown account status")
@@ -987,6 +1006,11 @@ class Store:
                             f"UPDATE accounts SET {column}=? WHERE id=?",
                             (value, account_id),
                         )
+                if email is not None and email != self.account_email(account_id):
+                    self._set_account_email(account_id, email)
+                    self.db.execute(
+                        "DELETE FROM account_activations WHERE account_id=?", (account_id,)
+                    )
                 if status == "suspended":
                     self.db.execute(
                         "DELETE FROM portal_sessions WHERE account_id=?", (account_id,)
@@ -1006,6 +1030,7 @@ class Store:
                 self.db.execute("DELETE FROM accounts WHERE id=?", (account_id,))
                 for table in (
                     "account_credentials",
+                    "account_emails",
                     "account_activations",
                     "account_authenticators",
                     "account_keys",

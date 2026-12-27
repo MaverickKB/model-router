@@ -14,11 +14,13 @@ const dot = (status: AccountSummary["status"]) =>
       : "disabled";
 
 export function AccountsTable({
+  automatic = false,
   config,
   accounts,
   reload,
   error,
 }: {
+  automatic?: boolean;
   config: Config;
   accounts: AccountSummary[];
   reload: () => Promise<void>;
@@ -29,7 +31,8 @@ export function AccountsTable({
   const matches = accounts.filter(
     (account) =>
       account.username.toLowerCase().includes(query) ||
-      account.name.toLowerCase().includes(query),
+      account.name.toLowerCase().includes(query) ||
+      account.email?.toLowerCase().includes(query),
   );
   const [creating, setCreating] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -67,7 +70,7 @@ export function AccountsTable({
           <input
             type="search"
             value={search}
-            placeholder="Name or username"
+            placeholder="Name, username or email"
             onChange={(e) => setSearch(e.target.value)}
           />
         </label>
@@ -122,6 +125,7 @@ export function AccountsTable({
       )}
       {creating && (
         <CreateAccountDialog
+          automatic={automatic}
           config={config}
           onCreated={reload}
           onClose={() => setCreating(false)}
@@ -129,6 +133,7 @@ export function AccountsTable({
       )}
       {selected && (
         <AccountDetail
+          automatic={automatic}
           key={selected.id}
           account={selected}
           config={config}

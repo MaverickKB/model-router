@@ -19,11 +19,13 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 // One account's management surface. Every action is a request to the accounts
 // API followed by a reload; nothing here touches the configuration revision.
 export function AccountDetail({
+  automatic,
   account: initial,
   config,
   onChanged,
   onClose,
 }: {
+  automatic: boolean;
   account: AccountSummary;
   config: Config;
   onChanged: () => Promise<void> | void;
@@ -31,6 +33,8 @@ export function AccountDetail({
 }) {
   const base = `/api/v1/accounts/${initial.id}`;
   const [detail, setDetail] = useState<Detail | null>(null);
+  const [email, setEmail] = useState(initial.email || "");
+  const [sendEmail, setSendEmail] = useState(true);
   const [name, setName] = useState(initial.name);
   const [levelId, setLevelId] = useState(initial.level_id);
   const [error, setError] = useState("");
@@ -40,7 +44,9 @@ export function AccountDetail({
   const [link, setLink] = useState<ActivationLink | null>(null);
   const [confirming, setConfirming] = useState(false);
   const account = detail?.account ?? initial;
-  const changed = name !== account.name || levelId !== account.level_id;
+  const emailChanged = email.trim() !== (account.email || "");
+  const changed =
+    emailChanged || name !== account.name || levelId !== account.level_id;
   useDraftGuard(changed);
   function close() {
     if (busy) return;
@@ -105,9 +111,27 @@ export function AccountDetail({
                 : "No usable link is outstanding. Issue one and hand it to the person."
               : "Issuing a reset link signs this user out. They choose their own password. API keys and two-step verification stay in place."}
           </p>
+          {emailChanged ? (
+            <p className="hint">
+              Save the changed email address before issuing a link.
+            </p>
+          ) : (
+            automatic &&
+            account.email && (
+              <label className="mail-choice">
+                <input
+                  type="checkbox"
+                  checked={sendEmail}
+                  onChange={(e) => setSendEmail(e.target.checked)}
+                />
+                Email this {pending ? "invitation" : "password reset"} to{" "}
+                {account.email}
+              </label>
+            )
+          )}
           <button
             type="button"
-            disabled={busy || suspended}
+            disabled={busy || suspended || emailChanged}
             onClick={() => {
               if (
                 account.activation_expires &&
@@ -120,7 +144,12 @@ export function AccountDetail({
               setRecovering(false);
               setOperatorKey("");
               void run(async () =>
-                setLink(await post<ActivationLink>(`${base}/activation`)),
+                setLink(
+                  await post<ActivationLink>(`${base}/activation`, {
+                    send_email: automatic && !!account.email && sendEmail,
+                    expected_email: account.email || "",
+                  }),
+                ),
               );
             }}
           >
@@ -178,7 +207,13 @@ export function AccountDetail({
           aria-label="Account details"
           onSubmit={(event) => {
             event.preventDefault();
-            void run(() => put({ name: name.trim(), level_id: levelId }));
+            void run(() =>
+              put({
+                name: name.trim(),
+                level_id: levelId,
+                ...(emailChanged && { email: email.trim() }),
+              }),
+            );
           }}
         >
           <div className="field-pair">
@@ -202,6 +237,17 @@ export function AccountDetail({
               </Select>
             </Field>
           </div>
+          <Field
+            label="Email (optional)"
+            hint="Changing this address invalidates outstanding invitation and reset links."
+          >
+            <input
+              type="email"
+              autoComplete="off"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+          </Field>
           <footer>
             <button className="primary" disabled={busy}>
               <Save size={15} />

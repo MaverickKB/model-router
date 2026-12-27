@@ -14,6 +14,12 @@ An upgrade preserves installed access and discovery choices. Settings records th
 
 Login and registration attempts are bounded. Successful operator bearer authentication is cached by digest so ordinary API polling does not consume a login-attempt budget. Sessions expire, survive process restart, and can be revoked by logout or operator-key replacement. Replacing an operator key leaves client keys unchanged.
 
+### Account link delivery
+
+Only operators can read or change mail settings, send a test, manage recipient addresses and issue links. Use HTTPS or a private tunnel to configure SMTP. The router encrypts mail settings and addresses with its external credential key. Changing the SMTP host, port, encryption mode or username requires re-entering the password. Clearing the username and leaving the password blank removes the saved password.
+
+Automatic email uses an explicit HTTPS origin, independently of request headers. SMTP requires certificate verification with STARTTLS or TLS from connection. The mail server, recipient inbox, clipboard and any chosen messaging app may retain the full one-time link. Treat each as sensitive. QR codes render locally. Delivery is synchronous with the operator action and never queues a plaintext token for retries. SMTP acceptance does not confirm inbox delivery. Keep recovery links private and independently verify the recipient.
+
 ### Portal sessions
 
 Only an operator can provision a pending account. Portal users can redeem an invitation, sign in and manage their own account. Requests carrying common forwarding headers or a portal cookie lose implicit trusted-network operator access. Require operator sign-in behind a proxy, since proxies can omit those headers. Keep first-use setup private.

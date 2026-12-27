@@ -78,3 +78,82 @@
     margin-bottom: 18px;
   }
 }
+
+.mail-settings {
+  border-block: 1px solid #ffffff21;
+  padding: 16px 0;
+  margin: 20px 0;
+}
+.mail-settings summary {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+  font-weight: 550;
+}
+.mail-settings summary span {
+  margin-left: auto;
+  color: var(--green);
+  font-size: 13px;
+}
+.mail-settings summary::after {
+  content: "+";
+}
+.mail-settings[open] summary::after {
+  content: "−";
+}
+.mail-settings form {
+  display: grid;
+  gap: 14px;
+  margin: 14px 0;
+}
+.mail-settings .field,
+.mail-settings .field-pair {
+  min-width: 0;
+}
+.mail-settings .mail-test,
+.mail-settings footer,
+.link-options {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.mail-settings .mail-test .field {
+  flex: 1 1 260px;
+}
+.mail-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 0;
+  overflow-wrap: anywhere;
+}
+.mail-choice input {
+  width: auto;
+  accent-color: var(--green);
+}
+.dialog .link-qr {
+  text-align: center;
+  margin-top: 15px;
+}
+.link-qr svg {
+  width: min(100%, 260px);
+  height: auto;
+}
+.dialog .link-qr p,
+.dialog .key-result p {
+  font-size: 13px;
+  color: #c6d1b6;
+  line-height: 1.5;
+}
+.dialog .link-delivery {
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 700px) {
+  .mail-settings .field-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

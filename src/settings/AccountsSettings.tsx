@@ -8,6 +8,7 @@ import { LevelEditor } from "../editors/LevelEditor";
 import { newLevel } from "../editors/defaults";
 import type { AccountLevel, Config } from "../types";
 import { useAccounts } from "../useAccounts";
+import { MailSettings, type Settings as MailConfig } from "./MailSettings";
 import { AccountsTable } from "./AccountsTable";
 import { DevicesTable } from "./DevicesTable";
 import { SavedAccounts } from "./SettingsSummary";
@@ -92,6 +93,7 @@ export function AccountsSettings({
   baseUrl,
   levelsInUse = {},
 }: Props) {
+  const [mail, setMail] = useState<MailConfig>();
   const [draft, setDraft] = useState(config.accounts);
   const [baseline, setBaseline] = useState(config.accounts);
   const [error, setError] = useState("");
@@ -106,8 +108,14 @@ export function AccountsSettings({
     accounts.filter((a) => a.level_id === value.id).length;
   return (
     <section aria-labelledby="accounts-heading" className="accounts-settings">
-      <SavedAccounts config={config} baseUrl={baseUrl} accounts={accounts} />
+      <SavedAccounts
+        config={config}
+        baseUrl={mail?.link_origin || baseUrl}
+        accounts={accounts}
+      />
+      <MailSettings onChange={setMail} />
       <AccountsTable
+        automatic={!!mail?.enabled && config.accounts.enabled}
         config={config}
         accounts={accounts}
         reload={reload}

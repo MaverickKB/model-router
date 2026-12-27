@@ -8,16 +8,20 @@ import { ActivationDialog } from "./ActivationDialog";
 // Creating an account issues its activation link in the same response; the
 // success view hands that link over exactly once.
 export function CreateAccountDialog({
+  automatic,
   config,
   onCreated,
   onClose,
 }: {
+  automatic: boolean;
   config: Config;
   onCreated: () => Promise<void> | void;
   onClose: () => void;
 }) {
   const levels = config.account_levels;
   const [username, setUsername] = useState("");
+  const [email, setEmail] = useState("");
+  const [sendEmail, setSendEmail] = useState(true);
   const [name, setName] = useState("");
   const [levelId, setLevelId] = useState(levels[0]?.id || "");
   const [error, setError] = useState("");
@@ -27,7 +31,8 @@ export function CreateAccountDialog({
     activation: ActivationLink;
   } | null>(null);
   const changed =
-    !result && (!!username || !!name || levelId !== (levels[0]?.id || ""));
+    !result &&
+    (!!username || !!email || !!name || levelId !== (levels[0]?.id || ""));
   useDraftGuard(changed);
   function close() {
     if (busy) return;
@@ -57,6 +62,10 @@ export function CreateAccountDialog({
             }>("/api/v1/accounts", {
               username: username.trim().toLowerCase(),
               name: name.trim() || null,
+              ...(email.trim() && {
+                email: email.trim(),
+                send_email: automatic && sendEmail,
+              }),
               level_id: levelId,
             });
             await onCreated();
@@ -69,8 +78,8 @@ export function CreateAccountDialog({
         }}
       >
         <p className="hint">
-          Copy the invitation link and share it privately. The recipient
-          chooses a password and creates their own API keys.
+          The person chooses a password and creates their own API keys. You can
+          copy, share or show the invitation as a QR code.
         </p>
         <Field
           label="Username"
@@ -87,6 +96,31 @@ export function CreateAccountDialog({
         <Field label="Display name (optional)">
           <input value={name} onChange={(e) => setName(e.target.value)} />
         </Field>
+        <Field
+          label="Email (optional)"
+          hint={
+            automatic
+              ? "Leave blank for manual delivery."
+              : "Enable email delivery in Accounts to send automatically."
+          }
+        >
+          <input
+            type="email"
+            autoComplete="off"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
+        </Field>
+        {automatic && email.trim() && (
+          <label className="mail-choice">
+            <input
+              type="checkbox"
+              checked={sendEmail}
+              onChange={(e) => setSendEmail(e.target.checked)}
+            />
+            Email this invitation to {email.trim()}
+          </label>
+        )}
         <Field label="Level">
           <Select label="Level" value={levelId} onChange={setLevelId}>
             {levels.map((level) => (

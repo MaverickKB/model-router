@@ -64,3 +64,51 @@ describe("Activation dialog", () => {
     expect(screen.getByRole("button", { name: "Copy link" })).toBeVisible();
   });
 });
+
+it("shows a local QR only on demand and shares the exact same private link", async () => {
+  const user = userEvent.setup();
+  const previous = Object.getOwnPropertyDescriptor(navigator, "share");
+  let shared: ShareData | undefined;
+  Object.defineProperty(navigator, "share", {
+    configurable: true,
+    value: async (data: ShareData) => {
+      shared = data;
+    },
+  });
+  try {
+    renderDialog();
+    expect(screen.queryByTitle("Private account link")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Show QR code" }));
+    expect(
+      screen.getByTitle("Private account link").closest("svg"),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Hide QR code" }));
+    expect(screen.queryByTitle("Private account link")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Share" }));
+    expect(shared?.url).toBe(link.url);
+  } finally {
+    if (previous) Object.defineProperty(navigator, "share", previous);
+    else Reflect.deleteProperty(navigator, "share");
+  }
+});
+
+it("keeps the link and QR available when email fails", () => {
+  render(
+    <ActivationDialog
+      link={{
+        ...link,
+        email: { recipient: "user@example.org", error: "Server unavailable." },
+      }}
+      purpose="reset"
+      accountName="Dana"
+      accountsEnabled
+      onClose={() => {}}
+    />,
+  );
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Share this same link manually",
+  );
+  expect(screen.getByText(link.url)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Copy link" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Show QR code" })).toBeVisible();
+});

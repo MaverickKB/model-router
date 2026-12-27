@@ -413,6 +413,7 @@ export interface AccountUsage {
   resets_at: number;
 }
 export interface AccountSummary {
+  email?: string;
   authenticator_enabled?: boolean;
   id: string;
   username: string;
@@ -561,6 +562,7 @@ export interface AccountDetail {
   usage: AccountUsageReport;
 }
 export interface ActivationLink {
+  email?: { recipient: string; error: string };
   token: string;
   url: string;
   expires: number;
