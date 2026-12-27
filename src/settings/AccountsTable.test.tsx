@@ -20,6 +20,37 @@ const level: AccountLevel = {
 };
 
 describe("Accounts table", () => {
+  it("excludes closed levels from invitations", async () => {
+    const config = fixtureConfig();
+    config.account_levels = [
+      { ...level, id: "owner", name: "Owner", closed_to_new: true },
+      level,
+    ];
+    const user = userEvent.setup();
+    render(
+      <AccountsTable config={config} accounts={[]} reload={vi.fn()} error="" />,
+    );
+    await user.click(screen.getByRole("button", { name: "Invite user" }));
+    expect(screen.queryByRole("option", { name: /Owner/ })).toBeNull();
+    expect(screen.getByRole("option", { name: /Basic/ })).toBeInTheDocument();
+  });
+  it("requires an explicit VIP choice even when that is the only level", async () => {
+    const config = fixtureConfig();
+    config.account_levels = [{ ...level, access_type: "vip" }];
+    const user = userEvent.setup();
+    render(
+      <AccountsTable config={config} accounts={[]} reload={vi.fn()} error="" />,
+    );
+    await user.click(screen.getByRole("button", { name: "Invite user" }));
+    await user.type(screen.getByLabelText(/^Username/), "Dana");
+    const submit = screen.getByRole("button", { name: "Create invitation" });
+    expect(submit).toBeDisabled();
+    await user.selectOptions(
+      screen.getByLabelText("Level"),
+      "Basic · VIP, unlimited",
+    );
+    expect(submit).toBeEnabled();
+  });
   it("create account shows the activation link once with copy and the disabled note when accounts are off", async () => {
     const config = fixtureConfig();
     config.account_levels = [level];
@@ -39,6 +70,10 @@ describe("Accounts table", () => {
     expect(screen.getByText("No accounts yet.")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Invite user" }));
     await user.type(screen.getByLabelText(/^Username/), "Dana");
+    expect(
+      screen.getByRole("button", { name: "Create invitation" }),
+    ).toBeDisabled();
+    await user.selectOptions(screen.getByLabelText("Level"), level.id);
     await user.click(screen.getByRole("button", { name: "Create invitation" }));
     const dialog = await screen.findByRole("dialog", {
       name: "Activation link",
@@ -60,9 +95,7 @@ describe("Accounts table", () => {
       within(dialog).getByText("Shown once. Expires in 72 hours."),
     ).toBeVisible();
     expect(
-      within(dialog).getByText(
-        "Enable user accounts before using this link.",
-      ),
+      within(dialog).getByText("Enable user accounts before using this link."),
     ).toBeVisible();
     expect(
       within(dialog).getByRole("button", { name: "Copy link" }),

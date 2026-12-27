@@ -121,6 +121,81 @@ export function LevelEditor({
             onChange={(e) => set({ ...draft, description: e.target.value })}
           />
         </Field>
+        <div className="setting-row">
+          <div>
+            <strong>Close this level to new members</strong>
+            <p>
+              Keep current accounts on this level and remove it from invitations
+              and transfers. Reopen it here to add someone.
+            </p>
+          </div>
+          <Switch
+            label="Close this level to new members"
+            checked={!!draft.closed_to_new}
+            onChange={() =>
+              set({ ...draft, closed_to_new: !draft.closed_to_new })
+            }
+          />
+        </div>
+        <Field label="Access type">
+          <Select
+            label="Access type"
+            value={draft.access_type ?? "standard"}
+            onChange={(type) => {
+              if (type === "vip") {
+                set({
+                  ...draft,
+                  access_type: "vip",
+                  max_concurrency: null,
+                  token_budget: null,
+                  price_percent: 100,
+                });
+              } else {
+                set({
+                  ...draft,
+                  access_type: type as AccountLevel["access_type"],
+                });
+              }
+            }}
+          >
+            <option value="standard">Standard · Optional billing</option>
+            <option value="paid">Paid · Plan required</option>
+            <option value="vip">VIP · Unlimited, billing off</option>
+          </Select>
+        </Field>
+        {draft.access_type === "vip" ? (
+          <p className="hint">
+            VIP removes token and concurrency limits for every account at this
+            level. Turn off each account’s billing first. Route, engine and
+            model permissions still apply.
+          </p>
+        ) : (
+          <>
+            {draft.access_type === "paid" && (
+              <p className="hint">
+                Assign a plan under Settings › Billing for each user. Requests
+                are blocked until a plan is active.
+              </p>
+            )}
+            <Field
+              label="Share of base prices (%)"
+              hint="For monetary plans, 100 uses the model prices in Billing. Use 80 for a 20% discount or 150 for a 50% markup. Token allowances stay the same."
+            >
+              <input
+                type="number"
+                min="1"
+                max="10000"
+                step="1"
+                required
+                aria-label="Share of base prices (%)"
+                value={draft.price_percent ?? 100}
+                onChange={(e) =>
+                  set({ ...draft, price_percent: Number(e.target.value) })
+                }
+              />
+            </Field>
+          </>
+        )}
         <section className="permission-group">
           <h3>Allowed routes</h3>
           <p className="hint">
@@ -185,6 +260,8 @@ export function LevelEditor({
             <strong>Allow cloud models</strong>
             <p>
               Permit requests at this level to use configured cloud providers.
+              Billed requests require a provider API key and specific resale
+              approval in Engine settings.
             </p>
           </div>
           <Switch
@@ -209,111 +286,113 @@ export function LevelEditor({
             }
           />
         </div>
-        <section className="permission-group">
-          <h3>Limits</h3>
-          <p className="hint">
-            Limits apply to every request from accounts at this level and are
-            checked before anything is sent to an engine.
-          </p>
-          <Field
-            label="Token budget"
-            hint="Each account gets its own budget, shared across all its keys. An accepted request may finish above the limit. At the limit, new requests are refused until the reset or until reserved tokens become available."
-          >
-            <div className="choice-line">
-              <Choice
-                checked={!budget}
-                onClick={() => set({ ...draft, token_budget: null })}
-              >
-                Unlimited
-              </Choice>
-              <Choice checked={!!budget} onClick={() => setBudget({})}>
-                Budget per window
-              </Choice>
-            </div>
-          </Field>
-          {budget && (
-            <div className="field-pair">
-              <Field label="Tokens per window">
-                <input
-                  type="number"
-                  min="1"
-                  aria-label="Tokens per window"
-                  value={budget.max_tokens}
-                  onChange={(e) =>
-                    setBudget({ max_tokens: Number(e.target.value) })
-                  }
-                />
-              </Field>
-              <Field label="Window">
-                <Select
-                  label="Window"
-                  value={
-                    customWindow ? "custom" : String(budget.window_seconds)
-                  }
-                  onChange={(value) => {
-                    if (value === "custom") setCustomWindow(true);
-                    else {
-                      setCustomWindow(false);
-                      setBudget({ window_seconds: Number(value) });
-                    }
-                  }}
+        {draft.access_type !== "vip" && (
+          <section className="permission-group">
+            <h3>Limits</h3>
+            <p className="hint">
+              Limits apply to every request from accounts at this level and are
+              checked before anything is sent to an engine.
+            </p>
+            <Field
+              label="Token budget"
+              hint="Each account gets its own budget, shared across all its keys. An accepted request may finish above the limit. At the limit, new requests are refused until the reset or until reserved tokens become available."
+            >
+              <div className="choice-line">
+                <Choice
+                  checked={!budget}
+                  onClick={() => set({ ...draft, token_budget: null })}
                 >
-                  {WINDOW_PRESETS.map((p) => (
-                    <option key={p.seconds} value={p.seconds}>
-                      {p.label}
-                    </option>
-                  ))}
-                  <option value="custom">Custom seconds</option>
-                </Select>
-              </Field>
-              {customWindow && (
-                <Field label="Window seconds">
+                  Unlimited
+                </Choice>
+                <Choice checked={!!budget} onClick={() => setBudget({})}>
+                  Budget per window
+                </Choice>
+              </div>
+            </Field>
+            {budget && (
+              <div className="field-pair">
+                <Field label="Tokens per window">
                   <input
                     type="number"
-                    min="60"
-                    aria-label="Window seconds"
-                    value={budget.window_seconds}
+                    min="1"
+                    aria-label="Tokens per window"
+                    value={budget.max_tokens}
                     onChange={(e) =>
-                      setBudget({ window_seconds: Number(e.target.value) })
+                      setBudget({ max_tokens: Number(e.target.value) })
                     }
                   />
                 </Field>
-              )}
-            </div>
-          )}
-          <Field label="Max concurrent requests">
-            <div className="choice-line">
-              <Choice
-                checked={draft.max_concurrency === null}
-                onClick={() => set({ ...draft, max_concurrency: null })}
-              >
-                Unlimited
-              </Choice>
-              <Choice
-                checked={draft.max_concurrency !== null}
-                onClick={() => {
-                  if (draft.max_concurrency === null)
-                    set({ ...draft, max_concurrency: 2 });
-                }}
-              >
-                Limit
-              </Choice>
-            </div>
-          </Field>
-          {draft.max_concurrency !== null && (
-            <Field label="Concurrent requests">
-              <input
-                type="number"
-                min="1"
-                aria-label="Concurrent requests"
-                value={draft.max_concurrency}
-                onChange={(e) =>
-                  set({ ...draft, max_concurrency: Number(e.target.value) })
-                }
-              />
+                <Field label="Window">
+                  <Select
+                    label="Window"
+                    value={
+                      customWindow ? "custom" : String(budget.window_seconds)
+                    }
+                    onChange={(value) => {
+                      if (value === "custom") setCustomWindow(true);
+                      else {
+                        setCustomWindow(false);
+                        setBudget({ window_seconds: Number(value) });
+                      }
+                    }}
+                  >
+                    {WINDOW_PRESETS.map((p) => (
+                      <option key={p.seconds} value={p.seconds}>
+                        {p.label}
+                      </option>
+                    ))}
+                    <option value="custom">Custom seconds</option>
+                  </Select>
+                </Field>
+                {customWindow && (
+                  <Field label="Window seconds">
+                    <input
+                      type="number"
+                      min="60"
+                      aria-label="Window seconds"
+                      value={budget.window_seconds}
+                      onChange={(e) =>
+                        setBudget({ window_seconds: Number(e.target.value) })
+                      }
+                    />
+                  </Field>
+                )}
+              </div>
+            )}
+            <Field label="Max concurrent requests">
+              <div className="choice-line">
+                <Choice
+                  checked={draft.max_concurrency === null}
+                  onClick={() => set({ ...draft, max_concurrency: null })}
+                >
+                  Unlimited
+                </Choice>
+                <Choice
+                  checked={draft.max_concurrency !== null}
+                  onClick={() => {
+                    if (draft.max_concurrency === null)
+                      set({ ...draft, max_concurrency: 2 });
+                  }}
+                >
+                  Limit
+                </Choice>
+              </div>
             </Field>
-          )}
-        </section>
+            {draft.max_concurrency !== null && (
+              <Field label="Concurrent requests">
+                <input
+                  type="number"
+                  min="1"
+                  aria-label="Concurrent requests"
+                  value={draft.max_concurrency}
+                  onChange={(e) =>
+                    set({ ...draft, max_concurrency: Number(e.target.value) })
+                  }
+                />
+              </Field>
+            )}
+          </section>
+        )}
         {error && (
           <p role="alert" className="error">
             {error}

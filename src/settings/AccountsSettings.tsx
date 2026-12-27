@@ -29,6 +29,10 @@ function budgetLabel(level: AccountLevel) {
       ? "unlimited concurrency"
       : `${level.max_concurrency} concurrent`,
   ];
+  if (level.access_type === "vip") return "VIP · Unlimited usage · Billing off";
+  if (level.access_type === "paid") parts.unshift("Plan required");
+  if (level.price_percent && level.price_percent !== 100)
+    parts.push(level.price_percent + "% of base prices");
   return parts.join(" · ");
 }
 
@@ -69,6 +73,7 @@ function LevelsList({
               <span>
                 <strong>{level.name}</strong>
                 <small>
+                  {level.closed_to_new && "Current members only · "}
                   {level.description ? `${level.description} · ` : ""}
                   Routes: {level.route_names.join(", ") || "none"} ·{" "}
                   {budgetLabel(level)}

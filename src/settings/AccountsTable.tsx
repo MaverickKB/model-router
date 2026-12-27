@@ -27,6 +27,7 @@ export function AccountsTable({
   error: string;
 }) {
   const [search, setSearch] = useState("");
+  const canInvite = config.account_levels.some((level) => !level.closed_to_new);
   const query = search.toLowerCase().trim();
   const matches = accounts.filter(
     (account) =>
@@ -52,13 +53,19 @@ export function AccountsTable({
         </div>
         <button
           type="button"
-          disabled={!config.account_levels.length}
+          disabled={!canInvite}
           onClick={() => setCreating(true)}
         >
           <Plus size={15} />
           Invite user
         </button>
       </div>
+      {!canInvite && config.account_levels.length > 0 && (
+        <p className="hint">
+          All levels are closed to new members. Add or reopen a level below to
+          invite someone.
+        </p>
+      )}
       {error && (
         <p className="error" role="alert">
           {error}

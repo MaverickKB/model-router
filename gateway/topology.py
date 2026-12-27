@@ -4,7 +4,7 @@ import ipaddress
 
 from .accounts.principal import derive_principal, level_for
 from .contracts import EngineView
-from .request_policy import resolve_unkeyed_policy
+from .request_policy import internal_address, resolve_unkeyed_policy
 from .routing import decide, matches, selector_engine_reason, selector_reason
 from .schema import Client, Configuration, Route
 
@@ -45,11 +45,13 @@ def _observed_policy(
             allowed = False
         if not allowed:
             return policy, keyed, "Client key is not allowed from this source address"
+    policy = policy.model_copy()
+    policy._internal_peer = internal_address(caller.get("source_address"))
     return policy, keyed, ""
 
 
 def _account_policy(
-    config: Configuration, account: dict | None
+    config: Configuration, account: dict | None, store=None
 ) -> tuple[Client | None, str]:
     """Derive an account caller's principal; it exists only while accounts are on."""
     if not config.accounts.enabled:
@@ -57,7 +59,7 @@ def _account_policy(
     level = level_for(config, account["level_id"]) if account else None
     if account is None or level is None:
         return None, "Account access is unavailable"
-    return derive_principal(account, level), ""
+    return derive_principal(account, level, store), ""
 
 
 def _route_access(
@@ -100,6 +102,7 @@ def route_map(
     engines: list[EngineView],
     callers: list[dict],
     accounts: list[dict] | None = None,
+    store=None,
 ) -> dict:
     """Keep observation IDs on live paths and policy IDs on key previews.
 
@@ -120,7 +123,7 @@ def route_map(
         account_id = caller.get("account_id")
         if account_id:
             observed_by_account.setdefault(account_id, []).append(caller)
-            policy, rejection = _account_policy(config, account_rows.get(account_id))
+            policy, rejection = _account_policy(config, account_rows.get(account_id), store)
             policy_id, keyed = account_id, True
         else:
             policy, keyed, rejection = _observed_policy(config, caller)

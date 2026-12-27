@@ -31,7 +31,7 @@ def clean_metadata(data, alias):
         data["model"] = alias
 
 
-def public_document(raw, alias, served, *, failed=False):
+def public_document(raw, alias, served, *, failed=False, media=None):
     if failed:
         return json.dumps(ERROR).encode()
     try:
@@ -53,9 +53,37 @@ def public_document(raw, alias, served, *, failed=False):
             value["model"] = alias
         if isinstance(value.get("id"), str) and served in value["id"]:
             value["id"] = value["id"].replace(served, alias)
+        # A transcript or image can contain the served name as actual content.
+        # Preserve typed results while stripping provider-supplied diagnostics.
+        result_fields = set()
+        if media == "transcription":
+            result_fields = {"text", "words", "segments"}
+        if media == "image_generation":
+            result_fields = {"data"}
+        for field in result_fields:
+            rows = value.get(field)
+            if not isinstance(rows, list):
+                continue
+            for row in rows:
+                if isinstance(row, dict):
+                    clean_metadata(row, alias)
+                    for key in list(row):
+                        if key in {
+                            "text",
+                            "word",
+                            "b64_json",
+                            "revised_prompt",
+                            "url",
+                            "model",
+                        }:
+                            continue
+                        if served in key or served in json.dumps(
+                            row[key], ensure_ascii=False
+                        ):
+                            row.pop(key)
         # Suppress nonstandard provider metadata that embeds the served ID.
         for key in list(value):
-            if key in (
+            if key in result_fields or key in (
                 "model",
                 "choices",
                 "usage",

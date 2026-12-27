@@ -11,8 +11,8 @@ from fnmatch import fnmatchcase
 
 from .accounts.limits import REPORTING_WINDOW_SECONDS, window_start
 from .accounts.principal import level_for
-from .schema import Configuration, ModelPrice
 from .routing import matches, private_routes
+from .schema import Configuration, ModelPrice
 from .store import Store
 
 RANGE_NAMES = ("day", "week", "month", "all_time")
@@ -301,6 +301,11 @@ def caller_report(store: Store, config: Configuration, now: float) -> dict:
     callers.sort(
         key=lambda entry: (-entry["all_time"]["total_tokens"], entry["name"])
     )
+    services = []
+    for client in config.clients:
+        if client.kind == "service":
+            periods = store.principal_usage_ranges("key:client:" + client.id, now)
+            services.append({"id": client.id, "name": client.name, **periods})
     total_models = store.model_usage_ranges(now)
     for entry in total_models:
         entry["priced"] = price_for(config, entry["model"]) is not None
@@ -312,6 +317,7 @@ def caller_report(store: Store, config: Configuration, now: float) -> dict:
         "charge": model_charges(config, total_models),
         "models": total_models,
         "callers": callers,
+        "services": services,
     }
 
 

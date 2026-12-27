@@ -20,3 +20,6 @@ dist.old.*/
 evidence-*/
 /discovery/
 deploy/*.local.json
+
+# Desktop harnesses live in separate local repositories.
+/desktop/

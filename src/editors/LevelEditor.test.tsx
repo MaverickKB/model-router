@@ -92,7 +92,8 @@ describe("Level editor", () => {
   it("remove level with accounts opens the move dialog and calls PUT per account then saves without the level", async () => {
     const config = fixtureConfig();
     const other = level({ id: "level-2", name: "Other" });
-    config.account_levels = [level(), other];
+    const owner = level({ id: "owner", name: "Owner", closed_to_new: true });
+    config.account_levels = [level(), owner, other];
     const order: string[] = [];
     mockJsonFetch((call) => {
       order.push(`${call.method} ${call.url}`);
@@ -124,6 +125,11 @@ describe("Level editor", () => {
     await user.click(screen.getByRole("button", { name: "Remove level" }));
     expect(save).not.toHaveBeenCalled();
     expect(await screen.findByText(/2 accounts use this level/)).toBeVisible();
+    expect(screen.queryByRole("option", { name: /Owner/ })).toBeNull();
+    await user.selectOptions(
+      screen.getByLabelText("Move accounts to…"),
+      other.id,
+    );
     await user.click(
       screen.getByRole("button", { name: "Move accounts and remove level" }),
     );
@@ -136,6 +142,6 @@ describe("Level editor", () => {
     ]);
     const calls = (fetch as unknown as ReturnType<typeof vi.fn>).mock.calls;
     expect(JSON.parse(calls[1][1].body)).toEqual({ level_id: "level-2" });
-    expect(save.mock.calls[0][0].account_levels).toEqual([other]);
+    expect(save.mock.calls[0][0].account_levels).toEqual([owner, other]);
   });
 });

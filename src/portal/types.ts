@@ -25,11 +25,14 @@ export interface PortalRoute {
   name: string;
   purpose: string;
   ready: boolean;
+  operations?: string[];
 }
 export interface PortalLevel {
   id: string;
   name: string;
   description: string;
+  price_percent?: number;
+  access_type?: "standard" | "vip" | "paid";
   routes: PortalRoute[];
   model_patterns: string[];
   allow_cloud: boolean;
@@ -60,7 +63,7 @@ export interface ObservedDevice {
   reported_name: string;
   last_seen: number;
   last_path: string;
-  via: "key" | "device";
+  via: "key" | "device" | "portal";
   credential_name: string;
 }
 export interface RegisteredDevice {

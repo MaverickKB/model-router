@@ -122,12 +122,21 @@ export function ClientEditor({
       </Field>
       <Field
         label="Kind (optional)"
-        hint="A label only. Shared access, agents, machines and people use this same policy."
+        hint={
+          draft.kind === "service"
+            ? "Use one policy and key per customer for your own automation. Track it under Usage. Keep the key with your service. This creates no customer login."
+            : "Choose Administrative service for key-only automation. Other kinds are descriptive labels."
+        }
       >
         <Select
           value={draft.kind || ""}
           onChange={(kind) =>
-            set({ ...draft, kind: kind ? (kind as Client["kind"]) : null })
+            set({
+              ...draft,
+              kind: kind ? (kind as Client["kind"]) : null,
+              allow_network_auth:
+                kind === "service" ? false : draft.allow_network_auth,
+            })
           }
         >
           <option value="">No label</option>
@@ -135,6 +144,12 @@ export function ClientEditor({
           <option value="agent">Agent</option>
           <option value="machine">Machine</option>
           <option value="person">Person</option>
+          <option
+            value="service"
+            disabled={config.security.anonymous_client_id === draft.id}
+          >
+            Administrative service
+          </option>
         </Select>
       </Field>
       <section className="permission-group">
@@ -287,28 +302,44 @@ export function ClientEditor({
         )}
       </section>
       <details className="advanced">
-        <summary>Shared network access</summary>
-        <p className="hint">
-          Requests without a key can share this policy by source address. A key
-          assigned to this policy is also restricted to these addresses. Use
-          separate caller keys for individual control.
-        </p>
-        <div className="setting-row">
-          <div>
-            <strong>Allow shared network access</strong>
-            <p>
-              Use this policy for matching source addresses without a key. Each
-              route's caller-key requirement still applies.
+        <summary>
+          {draft.kind === "service"
+            ? "Restrict key by network"
+            : "Shared network access"}
+        </summary>
+        {draft.kind === "service" ? (
+          <p className="hint">
+            A service always needs its key. Optionally limit where that key
+            works.
+          </p>
+        ) : (
+          <>
+            <p className="hint">
+              Requests without a key can share this policy by source address. A
+              key assigned to this policy is also restricted to these addresses.
+              Use separate caller keys for individual control.
             </p>
-          </div>
-          <Switch
-            label="Allow shared network access"
-            checked={draft.allow_network_auth}
-            onChange={() =>
-              set({ ...draft, allow_network_auth: !draft.allow_network_auth })
-            }
-          />
-        </div>
+            <div className="setting-row">
+              <div>
+                <strong>Allow shared network access</strong>
+                <p>
+                  Use this policy for matching source addresses without a key.
+                  Each route's caller-key requirement still applies.
+                </p>
+              </div>
+              <Switch
+                label="Allow shared network access"
+                checked={draft.allow_network_auth}
+                onChange={() =>
+                  set({
+                    ...draft,
+                    allow_network_auth: !draft.allow_network_auth,
+                  })
+                }
+              />
+            </div>
+          </>
+        )}
         <Field label="Source addresses or networks">
           <ListInput
             placeholder="Optional source restriction for this caller"

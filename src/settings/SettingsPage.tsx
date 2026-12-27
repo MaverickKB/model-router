@@ -127,7 +127,10 @@ export function SettingsPage({
         hidden={section !== "Billing"}
       >
         {billingOpened && (
-          <PaymentSettings currency={config.pricing[0]?.currency || "USD"} />
+          <PaymentSettings
+            levels={config.account_levels}
+            currency={config.pricing[0]?.currency || "USD"}
+          />
         )}
         <BillingSettings config={config} save={save} />
       </div>

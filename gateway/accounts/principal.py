@@ -22,10 +22,10 @@ def level_for(config: Configuration, level_id: str) -> AccountLevel | None:
     )
 
 
-def derive_principal(account: dict, level: AccountLevel) -> Client:
+def derive_principal(account: dict, level: AccountLevel, store: Store | None = None) -> Client:
     # The derived client is transient: it never enters config.clients and can
     # never carry more than its level grants.
-    return Client(
+    principal = Client(
         id=account["id"],
         name=account["name"],
         kind="person",
@@ -34,6 +34,11 @@ def derive_principal(account: dict, level: AccountLevel) -> Client:
         source_networks=[],
         **level.model_dump(include=set(PERMISSION_FIELDS)),
     )
+
+    if store is not None:
+        principal._billing_terms = store.billing_terms(account["id"])
+    principal._needs_plan = level.access_type == "paid" and principal._billing_terms is None
+    return principal
 
 
 def current_principal(
@@ -55,4 +60,4 @@ def current_principal(
         ):
             return None
     level = level_for(config, account["level_id"])
-    return None if level is None else derive_principal(account, level)
+    return None if level is None else derive_principal(account, level, store)

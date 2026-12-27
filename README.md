@@ -6,6 +6,8 @@ An operator console and OpenAI-compatible chat gateway. Clients keep one endpoin
 
 The interface takes visual and workflow cues from NVIDIA PAIR. Attribution and the applicable third-party license are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The project is licensed under [Apache License 2.0](LICENSE).
 
+[Set up internal access, paid and VIP routes, media, web chat and desktop clients](docs/ACCOUNT_ROUTING.md)
+
 ## Install
 
 Requirements: Python 3.11+, uv, Node.js 22.12+ and npm.

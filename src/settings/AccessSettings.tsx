@@ -130,7 +130,7 @@ export function AccessSettings({
           >
             <option value="">No default policy</option>
             {config.clients
-              .filter((c) => c.enabled)
+              .filter((c) => c.enabled && c.kind !== "service")
               .map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}

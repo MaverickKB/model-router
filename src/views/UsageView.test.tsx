@@ -193,9 +193,7 @@ describe("UsageView", () => {
       />,
     );
     expect(
-      screen.getByText(
-        "4 attempts · 1 completed with tokens · 1 console test",
-      ),
+      screen.getByText("4 attempts · 1 completed with tokens · 1 console test"),
     ).toBeVisible();
     expect(screen.getByText("Operator policy previews")).toBeVisible();
     expect(screen.getByText("Requests using tokens")).toBeVisible();
@@ -205,4 +203,26 @@ describe("UsageView", () => {
     render(<UsageView summary={null} accounts={[]} error="Sign in required" />);
     expect(screen.getByRole("alert")).toHaveTextContent("Sign in required");
   });
+});
+
+it("reports separate service totals for the selected period", async () => {
+  const data = summary();
+  data.services = [
+    {
+      id: "service-a",
+      name: "Clinic automation",
+      day: totals(11),
+      week: totals(88),
+      month: totals(120),
+      all_time: totals(200),
+    },
+  ];
+  render(<UsageView summary={data} accounts={[]} error="" />);
+  const services = within(
+    screen.getByRole("region", { name: "Administrative services" }),
+  );
+  expect(services.getByText("Clinic automation")).toBeVisible();
+  expect(services.getByText("11")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "7 days" }));
+  expect(services.getByText("88")).toBeVisible();
 });

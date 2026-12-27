@@ -279,3 +279,151 @@
 .account-detail .factor {
   max-width: 540px;
 }
+
+.portal-page select {
+  appearance: auto;
+}
+.portal-chat .section-heading {
+  gap: 12px;
+  align-items: center;
+}
+.portal-chat .section-heading button {
+  flex-shrink: 0;
+}
+.chat-log {
+  height: clamp(240px, 42dvh, 620px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  margin: 16px 0;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #101010;
+}
+.chat-welcome {
+  height: 100%;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 10px;
+  text-align: center;
+}
+.chat-welcome svg,
+.chat-message strong {
+  color: var(--green);
+}
+.chat-welcome p,
+.chat-message.user strong {
+  color: #bcbcbc;
+}
+.chat-message {
+  margin: 0 auto 16px 0;
+  padding: 8px 10px;
+  max-width: 90%;
+  width: fit-content;
+}
+.chat-message.user {
+  margin-inline: auto 0;
+  background: #242424;
+  border-radius: 12px;
+  padding: 10px 15px;
+}
+.chat-message strong {
+  font-size: 12px;
+}
+.chat-message p {
+  margin-top: 4px;
+  white-space: pre-wrap;
+}
+.chat-compose {
+  display: flex;
+  gap: 10px;
+  align-items: flex-end;
+  margin-bottom: 6px;
+}
+.chat-compose button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.chat-compose textarea {
+  resize: vertical;
+  min-height: 48px;
+}
+.portal-downloads .permission-group {
+  padding: 20px;
+  background: #131313;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+}
+.portal-downloads .field {
+  margin: 14px 0;
+}
+.portal-downloads .transport-note {
+  margin-top: 12px;
+  color: #edbf79;
+}
+.portal-downloads ol {
+  padding-left: 18px;
+  color: #cbcbcb;
+}
+.portal-downloads li {
+  margin-bottom: 10px;
+}
+.download-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.download-links a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--green);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 10px;
+  text-decoration: none;
+}
+.download-links a:hover {
+  background: #ffffff0c;
+}
+@media (max-width: 700px) {
+  .portal .topbar {
+    min-height: 0;
+    padding: 0 10px;
+  }
+  .portal .tabs {
+    display: grid;
+    width: 100%;
+    height: auto;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 2px;
+  }
+  .portal .tabs button {
+    min-height: 42px;
+  }
+  .portal .tabs button.active:after {
+    bottom: 3px;
+  }
+}
+.portal-task,
+.portal-media form,
+.portal-media [role="status"] {
+  display: grid;
+  gap: 12px;
+  margin-block: 16px;
+}
+.portal-media button {
+  justify-self: start;
+}
+.portal-media img,
+.portal-media audio {
+  max-width: 100%;
+  border-radius: 8px;
+}
+.portal-media a {
+  color: var(--green);
+}
+.portal-transcript {
+  white-space: pre-wrap;
+}

@@ -21,32 +21,41 @@ from starlette.requests import ClientDisconnect
 
 from . import callers
 from .accounts.api import admin_router, portal_router
+from .accounts.desktop import desktop_router
 from .accounts.devices import warnings as device_warnings
 from .accounts.portal import PortalIdentity
 from .accounts.principal import derive_principal, level_for
+from .adapters.jevos_native import MAX_BODY as NATIVE_BODY_LIMIT
+from .debug_capture import DEFAULT_MAX_BYTES, DEFAULT_TTL_SECONDS, DebugStore
 from .discovery import DiscoveryService
-from .debug_capture import DebugStore, DEFAULT_MAX_BYTES, DEFAULT_TTL_SECONDS
+from .durable import durable
 from .engine_identity import MergeEngines
 from .engine_suggestions import suggestions
 from .identity import Identity
+from .media import MEDIA_PATHS, media_payload
 from .network.collector import Collector
 from .network.report import read_json, read_report, request_scan, write_json
 from .network.views import network_view
 from .origin_policy import OriginPolicy
 from .performance import summarize
 from .proxy import Proxy, require_origin_route
-from .systemone_native import NativeOwner
-from .adapters.jevos_native import MAX_BODY as NATIVE_BODY_LIMIT
-from .routing import client_reason, decide, hidden_ids, matches, route_requires_caller_key
+from .routing import (
+    billing_error,
+    client_reason,
+    decide,
+    hidden_ids,
+    matches,
+    route_requires_caller_key,
+)
 from .schema import Configuration, Engine
 from .security.body_limit import BodyLimit
-from .usage_principals import resolve as resolve_principal
-from .usage_report import caller_report, principal_usage_report
 from .speech import register_speech, speech_decision, speech_options
 from .store import Conflict, Store
-from .durable import durable
+from .systemone_native import NativeOwner
 from .topology import route_map
 from .updates import Updates
+from .usage_principals import resolve as resolve_principal
+from .usage_report import caller_report, principal_usage_report
 
 
 class RequestOwnership:
@@ -407,7 +416,7 @@ def create_app(state_dir: str | None = None, background=True, transport=None, sp
             ),
             "engines": engines,
             "engine_merge_suggestions": suggestions(engines),
-            "route_map": route_map(config, engines, connections, store.accounts()),
+            "route_map": route_map(config, engines, connections, store.accounts(), store),
             "account_levels_in_use": store.level_account_counts(),
             "events": await asyncio.to_thread(store.live_history),
             "caller_usage": await asyncio.to_thread(store.caller_usage_ranges),
@@ -562,9 +571,12 @@ def create_app(state_dir: str | None = None, background=True, transport=None, sp
         kind = body.get("type", "static")
         if kind not in {"static", "xai_oauth", "codex_oauth"}:
             raise HTTPException(422, "Unknown credential type")
+        if engine.resale_models and (engine.credential_type != kind or value != store.secret(engine_id)):
+            raise HTTPException(409, "Clear resale approval before replacing the API key")
         if engine.credential_type != kind:
             old = store.config()
             engine = next(e for e in old.engines if e.id == engine_id)
+            engine.resale_agreement = ""
             engine.credential_type = kind
             await asyncio.to_thread(store.save, old)
         await asyncio.to_thread(store.set_secret, engine_id, value)
@@ -767,7 +779,7 @@ def create_app(state_dir: str | None = None, background=True, transport=None, sp
             account = store.account_snapshot(str(body["account_id"]))
             level = level_for(config, account["level_id"]) if account else None
             if account and level:
-                client = derive_principal(account, level)
+                client = derive_principal(account, level, store)
         if not client:
             raise HTTPException(422, "Choose a configured client or account")
         return decide(config, discovery.views(), client, body.get("payload", {}))
@@ -785,6 +797,32 @@ def create_app(state_dir: str | None = None, background=True, transport=None, sp
         result = {"ok": bool(available), "service": "model-router"}
         return result
 
+    @app.get("/v1/account/client")
+    async def desktop_profile(request: Request):
+        # Shared access intentionally accepts placeholder keys. Opening local
+        # account history requires positive evidence of a personal key.
+        client = await identify_caller(request)
+        if request.state.identity_basis != "account_key":
+            raise HTTPException(401, "Use a personal API key from the account portal")
+        config = store.config()
+        views = discovery.views()
+        origin = request.state.origin
+        routes = []
+        for route in config.routes:
+            if origin is not None and not origin.route_allowed(route.name):
+                continue
+            decision = decide(
+                config, views, client, {"model": route.name, "stream": True},
+                consider_capacity=False, caller_key_present=True,
+            )
+            if decision["candidates"]:
+                routes.append(route.name)
+        return JSONResponse(
+            {"authenticated": True, "account_id": request.state.account_id,
+             "key_id": request.state.key_id, "routes": routes},
+            headers={"Cache-Control": "private, no-store"},
+        )
+
     @app.get("/v1/models")
     async def models(request: Request):
         client = await identify_caller(request)
@@ -792,7 +830,15 @@ def create_app(state_dir: str | None = None, background=True, transport=None, sp
         config, views = store.config(), discovery.views()
         data = []
         chat_views = [e for e in views if e["protocol"] != "xai_tts"]
+        media_views = [e for e in views if e["protocol"] == "openai"]
+        supported_media = set()
+        for engine in media_views:
+            for model in engine["models"]:
+                supported_media.update(MEDIA_PATHS.keys() & set(model["capabilities"]))
+        origin = request.state.origin
         for route in config.routes:
+            if origin is not None and not origin.route_allowed(route.name):
+                continue
             decision = decide(
                 config,
                 chat_views,
@@ -802,6 +848,7 @@ def create_app(state_dir: str | None = None, background=True, transport=None, sp
                 caller_key_present=caller_key_present,
             )
             serving = "chat"
+            blocked = decision.get("status") in {401, 403, 429}
             if not decision["candidates"]:
                 decision = decide(
                     config,
@@ -812,25 +859,41 @@ def create_app(state_dir: str | None = None, background=True, transport=None, sp
                     caller_key_present=caller_key_present,
                 )
                 serving = "systemone"
+                blocked = blocked or decision.get("status") in {401, 403, 429}
                 if decision["candidates"] and all(
                     next(e for e in views if e["id"] == c["engine_id"])["protocol"] == "jevos_native"
                     for c in decision["candidates"]
                 ):
                     serving = "systemone-native"
-            speech_route = route.name == speech_settings["model"]
+            media_operations = []
+            speech_route = route.name == speech_settings["model"] and any(
+                e["protocol"] == "xai_tts" for e in views
+            )
             if speech_route:
                 decision = speech_decision(config, views, client, request, route.name, consider_capacity=False)
                 serving = "speech"
+                blocked = decision.get("status") in {401, 403, 429}
+            else:
+                for capability in sorted(supported_media):
+                    media = decide(
+                        config, media_views, client, {"model": route.name},
+                        consider_capacity=False, caller_key_present=caller_key_present,
+                        required_capabilities={capability},
+                    )
+                    if media.get("status") in {401, 403, 429}:
+                        blocked = True
+                    if media["candidates"]:
+                        media_operations.append(capability)
+                        if not decision["candidates"]:
+                            decision = media
+                            serving = capability
             recovering_alias = (
                 route.enabled and route.recovery_seconds != 0 and route.primary.hosts
                 and client.enabled and matches(route.name, client.route_names)
-                and decision.get("status") not in {401, 403}
+                and (bool(decision["candidates"]) or not blocked)
             )
-            if recovering_alias and not decision["candidates"]:
-                # A speech route has no chat fallback; keep declaring speech and
-                # report it unavailable rather than advertising a chat row.
-                if not speech_route:
-                    serving = "chat"
+            if recovering_alias and not decision["candidates"] and not speech_route:
+                serving = "chat"
             if decision["candidates"] or recovering_alias:
                 row = {
                     "id": route.name,
@@ -838,6 +901,8 @@ def create_app(state_dir: str | None = None, background=True, transport=None, sp
                     "owned_by": "model-router",
                     "description": route.purpose,
                 }
+                if media_operations:
+                    row["media_operations"] = media_operations
                 if serving != "chat":
                     row["serving"] = serving
                 if recovering_alias:
@@ -859,22 +924,32 @@ def create_app(state_dir: str | None = None, background=True, transport=None, sp
                 if recovering_alias and capacity:
                     row["max_concurrency"] = capacity
                 data.append(row)
-        seen = {row["id"] for row in data}
+        # Route names take precedence even if the account cannot use a route.
+        seen = {route.name for route in config.routes}
         seen.update(hidden_ids(config, views, client))
         for engine in views if client.allow_direct_models else []:
             if engine["status"] != "available" or engine["protocol"] == "xai_tts":
                 continue
             for model in engine["models"]:
-                if (
-                    model.get("enabled", True)
-                    and model["id"] not in seen
-                    and "text" in model["capabilities"]
-                    and not client_reason(client, engine, model)
-                ):
-                    data.append(
-                        {**model, "object": "model", "owned_by": engine["name"]}
-                    )
-                    seen.add(model["id"])
+                name = model["id"]
+                if name in seen or not model.get("enabled", True):
+                    continue
+                if origin is not None and not origin.route_allowed(name):
+                    continue
+                if client_reason(client, engine, model):
+                    continue
+                capabilities = []
+                for capability in model["capabilities"]:
+                    if capability in MEDIA_PATHS and engine["protocol"] != "openai":
+                        continue
+                    if not billing_error(config, client, name, {capability}):
+                        capabilities.append(capability)
+                if "text" not in capabilities and not MEDIA_PATHS.keys() & set(capabilities):
+                    continue
+                data.append({
+                    **model, "capabilities": capabilities, "object": "model", "owned_by": engine["name"]
+                })
+                seen.add(name)
         if (
             not data
             and not caller_key_present
@@ -942,6 +1017,14 @@ def create_app(state_dir: str | None = None, background=True, transport=None, sp
         raise HTTPException(
             503, "The endpoint did not provide a registerable model catalog"
         )
+
+    @app.post("/v1/images/generations")
+    @app.post("/v1/audio/speech")
+    @app.post("/v1/audio/transcriptions")
+    async def media(request: Request):
+        client = await identify_caller(request)
+        payload = await media_payload(request)
+        return await proxy.dispatch_connected(request, payload, client)
 
     @app.post("/v1/chat/completions")
     @app.post("/v1/completions")
@@ -1035,8 +1118,9 @@ def create_app(state_dir: str | None = None, background=True, transport=None, sp
         admin_router(store, identity, discovery, proxy, portal=portal)
     )
     management.include_router(
-        portal_router(store, identity, portal, discovery, proxy), prefix="/portal"
+        portal_router(store, identity, portal, discovery, proxy, identify_caller), prefix="/portal"
     )
+    management.include_router(desktop_router(portal), prefix="/portal")
     app.include_router(management, prefix="/api/v1")
     app.include_router(management, prefix="/api", include_in_schema=False)
 

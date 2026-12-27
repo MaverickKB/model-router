@@ -11,6 +11,7 @@ import httpx
 
 from .adapters import CATALOG_ADAPTERS
 from .contracts import EngineStatus, EngineView, ModelView
+from .media import MEDIA_PATHS
 from .network.announcements import listen
 from .network.protocols import is_gateway_catalog, unavailable_reason
 from .network.report import read_json, read_report
@@ -135,11 +136,26 @@ class DiscoveryService:
         return {"Authorization": f"Bearer {key}"}
 
     async def probe(self, engine: Engine) -> list[ModelView]:
-        body = await CATALOG_ADAPTERS[engine.catalog_protocol].read(
-            self.http,
-            engine.base_url,
-            await self.headers(engine),
-        )
+        if engine.fixed_catalog:
+            # Local media servers may expose only their inference endpoints.
+            # Check the paths without uploading content or generating output.
+            headers = await self.headers(engine)
+            for capability, path in MEDIA_PATHS.items():
+                if not any(capability in model.capabilities for model in engine.model_settings.values()):
+                    continue
+                async with self.http.stream("OPTIONS", engine.base_url + path, headers=headers, timeout=5) as response:
+                    allowed = response.headers.get("allow", "").upper().split(",")
+                    if not response.is_success and not (
+                        response.status_code == 405 and "POST" in [method.strip() for method in allowed]
+                    ):
+                        raise ValueError(f"Media endpoint did not confirm {path}")
+            body = {"data": [{"id": name} for name in engine.model_settings]}
+        else:
+            body = await CATALOG_ADAPTERS[engine.catalog_protocol].read(
+                self.http,
+                engine.base_url,
+                await self.headers(engine),
+            )
         if engine.source in {
             "network",
             "mDNS",
@@ -172,7 +188,10 @@ class DiscoveryService:
                             k
                             for k, value in stated.items()
                             if value is True
-                            and k in {"text", "tools", "vision", "streaming", "decision"}
+                            and k in {
+                                "text", "tools", "vision", "streaming", "decision",
+                                "video", "coding", "reasoning", *MEDIA_PATHS,
+                            }
                         ]
                     )
                 )
@@ -238,7 +257,7 @@ class DiscoveryService:
             obs.observed_at = time.time()
             obs.status = "draining" if engine.draining else "available"
             obs.error = ""
-            if obs.circuit_reason == "transport":
+            if obs.circuit_reason == "transport" and not engine.fixed_catalog:
                 obs.circuit_until = 0
                 obs.circuit_reason = ""
             obs.latency_ms = round((time.monotonic() - started) * 1000)
@@ -336,6 +355,8 @@ class DiscoveryService:
         return warnings
 
     def follows_host(self, engine: Engine) -> bool:
+        if engine.fixed_catalog:
+            return False
         view = engine.model_dump()
         for route in self.store.config().routes:
             if not route.enabled:

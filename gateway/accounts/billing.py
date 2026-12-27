@@ -10,11 +10,22 @@ from uuid import uuid4
 from fastapi import HTTPException
 from pydantic import Field
 
-from ..schema import Record
+from ..schema import ModelPrice, Record
 from ..usage_report import price_for
 from .limits import DEFAULT_COMPLETION_RESERVE, Refusal, estimate_prompt_tokens
+from .principal import level_for
 
 ZERO = Decimal(0)
+
+
+def media_price(price: ModelPrice | None, unit: str, capability: str) -> Decimal | None:
+    if price is None:
+        return None
+    rates = price.media_tokens if unit == "tokens" else price.media_fees
+    rate = rates.get(capability)
+    if rate is None:
+        return None
+    return Decimal(str(rate))
 
 
 class Plan(Record):
@@ -43,6 +54,7 @@ class Hold:
     prompt_rate: Decimal
     output_rate: Decimal
     amount: Decimal
+    media_capability: str | None = None
 
 
 def conflict(message):
@@ -107,8 +119,14 @@ class Billing:
 
     def configure(self, account, body):
         with self.store.lock, self.db:
-            if not self.store.account_snapshot(account):
+            owner = self.store.account_snapshot(account)
+            if not owner:
                 raise HTTPException(404, "Unknown account.")
+            level = level_for(self.store.config(), owner["level_id"])
+            if body.mode != "off" and level and level.access_type == "vip":
+                conflict(
+                    "Move this account to a standard or paid level before enabling billing."
+                )
             old = self.plan(account)
             if old["revision"] != body.revision:
                 conflict("Plan changed. Refresh before saving.")
@@ -221,12 +239,20 @@ class Billing:
             )
             return plan
 
-    def reserve(self, account, key, config, model, body):
+    def reserve(self, account, key, config, model, body, *, media_capability=None):
         with self.store.lock:
+            self.holds.pop(key, None)
+            owner = self.store.account_snapshot(account)
+            level = level_for(config, owner["level_id"]) if owner else None
+            if level is None:
+                return Refusal("billing_limit", "Account level unavailable.", None)
             plan = self.plan(account)
             if plan["mode"] == "off":
+                if level.access_type == "paid":
+                    return Refusal(
+                        "billing_limit", "This level requires a billing plan.", None
+                    )
                 return
-            self.holds.pop(key, None)
             if plan["mode"] == "subscription" and plan["until"] <= time.time():
                 return Refusal(
                     "billing_limit",
@@ -234,16 +260,43 @@ class Billing:
                     None,
                 )
             prompt_rate = output_rate = Decimal(1)
+            multiplier = Decimal(1)
+            price = price_for(config, model)
             if plan["unit"] == "money":
-                price = price_for(config, model)
+                multiplier = Decimal(level.price_percent) / 100
                 if not price or price.currency != plan["currency"]:
                     return Refusal(
                         "billing_limit",
                         "No matching price in the account currency.",
                         None,
                     )
-                prompt_rate = Decimal(str(price.prompt_per_million)) / 1000000
-                output_rate = Decimal(str(price.completion_per_million)) / 1000000
+                prompt_rate = (
+                    Decimal(str(price.prompt_per_million)) * multiplier / 1000000
+                )
+                output_rate = (
+                    Decimal(str(price.completion_per_million)) * multiplier / 1000000
+                )
+            if media_capability:
+                rate = media_price(price, plan["unit"], media_capability)
+                if rate is None:
+                    return Refusal(
+                        "billing_limit", "No per-call price for this operation.", None
+                    )
+                amount = rate * multiplier
+                if plan["mode"] != "api":
+                    available = Decimal(plan["balance"]) - self.reserved(
+                        account, plan["period"]
+                    )
+                    if amount > available:
+                        return Refusal(
+                            "billing_limit",
+                            "Insufficient credit for this operation.",
+                            None,
+                        )
+                self.holds[key] = Hold(
+                    account, plan["period"], model, ZERO, ZERO, amount, media_capability
+                )
+                return
             prompt = estimate_prompt_tokens(body)
             output = body.get(
                 "max_completion_tokens",
@@ -286,17 +339,24 @@ class Billing:
                 account, plan["period"], model, prompt_rate, output_rate, amount
             )
 
-    def settle(self, key, usage):
+    def settle(self, key, usage, *, media_capability=None):
         with self.store.lock, self.db:
             hold = self.holds.get(key)
             if not hold:
                 return
-            if usage.total:
-                plan = self.plan(hold.account)
+            # A fixed fee applies to a successful media response, even when the
+            # provider has no token meter. A failed attempt releases its hold.
+            if hold.media_capability:
+                cost = (
+                    hold.amount if media_capability == hold.media_capability else ZERO
+                )
+            else:
                 cost = (
                     usage.prompt_tokens * hold.prompt_rate
                     + usage.completion_tokens * hold.output_rate
                 )
+            if cost or (usage.total and not hold.media_capability):
+                plan = self.plan(hold.account)
                 # Protect other requests' reservations and never debit a later period.
                 debit = cost
                 current = plan.copy()
@@ -311,10 +371,10 @@ class Billing:
                     hold.account,
                     plan,
                     "usage:" + key,
-                    "API usage",
+                    hold.media_capability or "API usage",
                     -debit,
                     model=hold.model,
-                    estimated=usage.estimated,
+                    estimated=False if hold.media_capability else usage.estimated,
                     prompt=usage.prompt_tokens,
                     output=usage.completion_tokens,
                     prompt_rate=str(hold.prompt_rate),

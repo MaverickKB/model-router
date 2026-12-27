@@ -79,6 +79,10 @@
   }
 }
 
+.price-table .advanced summary {
+  overflow-wrap: anywhere;
+  padding-inline-end: 8px;
+}
 .mail-settings {
   border-block: 1px solid #ffffff21;
   padding: 16px 0;

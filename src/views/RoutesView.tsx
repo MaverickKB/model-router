@@ -129,7 +129,9 @@ export function RoutesView({
                     {r.purpose || "Routing policy"} ·{" "}
                     {r.require_caller_key
                       ? "Caller key required"
-                      : "Requires matching access"}
+                      : r.internal_free_only
+                        ? "Keyless on LAN or Tailscale only"
+                        : "Requires matching access"}
                   </small>
                 </span>
                 <span

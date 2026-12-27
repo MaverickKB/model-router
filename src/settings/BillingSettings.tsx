@@ -1,6 +1,8 @@
 import { useDraftGuard } from "../draftGuard";
 import { Check, Plus, Save, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { Fragment, useState } from "react";
+import { mediaOperations } from "../mediaOperations";
+import { Field } from "../components";
 import { requireUnchanged, sameRecord } from "../editor-state";
 import type { Config, ModelPrice } from "../types";
 
@@ -17,7 +19,7 @@ function updatePrice(
   prices: ModelPrice[],
   index: number,
   field: keyof ModelPrice,
-  value: string | number,
+  value: string | number | Record<string, number>,
 ): ModelPrice[] {
   const next = [];
   for (let i = 0; i < prices.length; i++) {
@@ -56,6 +58,18 @@ export function BillingSettings({
   function setPrices(prices: ModelPrice[]) {
     setDraft(prices);
     setSaved(false);
+  }
+
+  function setMediaRate(
+    index: number,
+    field: "media_fees" | "media_tokens",
+    operation: string,
+    value: string,
+  ) {
+    const rates = { ...draft[index][field] };
+    if (value === "") delete rates[operation];
+    else rates[operation] = Number(value);
+    setPrices(updatePrice(draft, index, field, rates));
   }
 
   return (
@@ -112,94 +126,149 @@ export function BillingSettings({
             </thead>
             <tbody>
               {draft.map((price, index) => (
-                <tr key={index}>
-                  <td data-label="Model or pattern">
-                    <input
-                      aria-label="Model or pattern"
-                      value={price.model_pattern}
-                      placeholder="DeepSeek-*"
-                      onChange={(event) =>
-                        setPrices(
-                          updatePrice(
-                            draft,
-                            index,
-                            "model_pattern",
-                            event.target.value,
-                          ),
-                        )
-                      }
-                      required
-                    />
-                  </td>
-                  <td data-label="Prompt per 1M">
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.000001"
-                      aria-label="Prompt per 1M"
-                      value={price.prompt_per_million}
-                      onChange={(event) =>
-                        setPrices(
-                          updatePrice(
-                            draft,
-                            index,
-                            "prompt_per_million",
-                            Number(event.target.value),
-                          ),
-                        )
-                      }
-                      required
-                    />
-                  </td>
-                  <td data-label="Completion per 1M">
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.000001"
-                      aria-label="Completion per 1M"
-                      value={price.completion_per_million}
-                      onChange={(event) =>
-                        setPrices(
-                          updatePrice(
-                            draft,
-                            index,
-                            "completion_per_million",
-                            Number(event.target.value),
-                          ),
-                        )
-                      }
-                      required
-                    />
-                  </td>
-                  <td data-label="Currency">
-                    <input
-                      aria-label="Currency"
-                      value={price.currency}
-                      maxLength={8}
-                      onChange={(event) =>
-                        setPrices(
-                          updatePrice(
-                            draft,
-                            index,
-                            "currency",
-                            event.target.value,
-                          ),
-                        )
-                      }
-                      required
-                    />
-                  </td>
-                  <td>
-                    <button
-                      type="button"
-                      className="subtle"
-                      aria-label={`Remove price ${index + 1}`}
-                      onClick={() => setPrices(removePrice(draft, index))}
-                    >
-                      <Trash2 size={15} />
-                    </button>
-                  </td>
-                </tr>
+                <Fragment key={index}>
+                  <tr>
+                    <td data-label="Model or pattern">
+                      <input
+                        aria-label="Model or pattern"
+                        value={price.model_pattern}
+                        placeholder="DeepSeek-*"
+                        onChange={(event) =>
+                          setPrices(
+                            updatePrice(
+                              draft,
+                              index,
+                              "model_pattern",
+                              event.target.value,
+                            ),
+                          )
+                        }
+                        required
+                      />
+                    </td>
+                    <td data-label="Prompt per 1M">
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.000001"
+                        aria-label="Prompt per 1M"
+                        value={price.prompt_per_million}
+                        onChange={(event) =>
+                          setPrices(
+                            updatePrice(
+                              draft,
+                              index,
+                              "prompt_per_million",
+                              Number(event.target.value),
+                            ),
+                          )
+                        }
+                        required
+                      />
+                    </td>
+                    <td data-label="Completion per 1M">
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.000001"
+                        aria-label="Completion per 1M"
+                        value={price.completion_per_million}
+                        onChange={(event) =>
+                          setPrices(
+                            updatePrice(
+                              draft,
+                              index,
+                              "completion_per_million",
+                              Number(event.target.value),
+                            ),
+                          )
+                        }
+                        required
+                      />
+                    </td>
+                    <td data-label="Currency">
+                      <input
+                        aria-label="Currency"
+                        value={price.currency}
+                        maxLength={8}
+                        onChange={(event) =>
+                          setPrices(
+                            updatePrice(
+                              draft,
+                              index,
+                              "currency",
+                              event.target.value,
+                            ),
+                          )
+                        }
+                        required
+                      />
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        className="subtle"
+                        aria-label={`Remove price ${index + 1}`}
+                        onClick={() => setPrices(removePrice(draft, index))}
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td colSpan={5}>
+                      <details className="advanced">
+                        <summary>
+                          Media prices per request ·{" "}
+                          {price.model_pattern || "New price"}
+                        </summary>
+                        <p className="hint">
+                          A billed request needs a price for its plan type.
+                          Leave the field blank to block that operation. Image
+                          generation covers one image per request.
+                        </p>
+                        {mediaOperations.map((op) => (
+                          <div className="field-pair" key={op.id}>
+                            <Field label={op.label + " · " + price.currency}>
+                              <input
+                                type="number"
+                                min="0.000001"
+                                step="0.000001"
+                                placeholder="Off"
+                                value={price.media_fees?.[op.id] ?? ""}
+                                onChange={(e) =>
+                                  setMediaRate(
+                                    index,
+                                    "media_fees",
+                                    op.id,
+                                    e.target.value,
+                                  )
+                                }
+                              />
+                            </Field>
+                            <Field label={op.label + " · tokens"}>
+                              <input
+                                type="number"
+                                min="1"
+                                step="1"
+                                placeholder="Off"
+                                value={price.media_tokens?.[op.id] ?? ""}
+                                onChange={(e) =>
+                                  setMediaRate(
+                                    index,
+                                    "media_tokens",
+                                    op.id,
+                                    e.target.value,
+                                  )
+                                }
+                              />
+                            </Field>
+                          </div>
+                        ))}
+                      </details>
+                    </td>
+                  </tr>
+                </Fragment>
               ))}
             </tbody>
           </table>

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, post, put } from "../api";
 import { Billing, type Balance } from "../Billing";
 import { Field, Select, Switch } from "../components";
+import type { AccountLevel } from "../types";
 import { useAccounts } from "../useAccounts";
 import { canLeave, useDraftGuard } from "../draftGuard";
 
@@ -504,9 +505,17 @@ function PlanEditor({
   );
 }
 
-export function PaymentSettings({ currency }: { currency: string }) {
+export function PaymentSettings({
+  currency,
+  levels,
+}: {
+  currency: string;
+  levels: AccountLevel[];
+}) {
   const { accounts, error, reload } = useAccounts();
   const [account, choose] = useState("");
+  const selected = accounts.find((a) => a.id === account);
+  const level = levels.find((l) => l.id === selected?.level_id);
   return (
     <section className="payment-settings">
       <Provider />
@@ -534,7 +543,21 @@ export function PaymentSettings({ currency }: { currency: string }) {
         <button onClick={() => void reload()}>Refresh users</button>
       </div>
       {error && <p role="alert">{error}</p>}
-      {account && (
+      {level?.access_type === "vip" && (
+        <p className="hint">
+          VIP accounts have unlimited use on their assigned routes. Change the
+          account level in Settings › Accounts before enabling billing.
+        </p>
+      )}
+      {level && level.access_type !== "vip" && (
+        <p className="hint">
+          {level.name} · {level.price_percent ?? 100}% of base prices for
+          monetary plans.
+          {level.access_type === "paid" &&
+            " Turning billing off blocks requests for this account."}
+        </p>
+      )}
+      {account && level?.access_type !== "vip" && (
         <PlanEditor key={account} account={account} currency={currency} />
       )}
     </section>

@@ -511,7 +511,9 @@ export function RoutesMap({
                 route.name,
                 route.require_caller_key
                   ? "Caller key required"
-                  : "Matching access required",
+                  : route.internal_free_only
+                    ? "Keyless on LAN or Tailscale only"
+                    : "Matching access required",
                 <RouteIcon size={18} />,
                 () => editRoute(route),
                 !route.enabled,

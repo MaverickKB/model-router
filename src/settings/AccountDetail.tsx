@@ -1,3 +1,4 @@
+import { levelLabel } from "./levelOptions";
 import { windowLabel } from "../budget";
 import { useDraftGuard } from "../draftGuard";
 import { KeyRound, Link2, MonitorSmartphone, Save, Trash2 } from "lucide-react";
@@ -44,6 +45,9 @@ export function AccountDetail({
   const [link, setLink] = useState<ActivationLink | null>(null);
   const [confirming, setConfirming] = useState(false);
   const account = detail?.account ?? initial;
+  const availableLevels = config.account_levels.filter(
+    (level) => !level.closed_to_new || level.id === account.level_id,
+  );
   const emailChanged = email.trim() !== (account.email || "");
   const changed =
     emailChanged || name !== account.name || levelId !== account.level_id;
@@ -226,12 +230,12 @@ export function AccountDetail({
             </Field>
             <Field label="Level">
               <Select label="Level" value={levelId} onChange={setLevelId}>
-                {!config.account_levels.some((l) => l.id === levelId) && (
+                {!availableLevels.some((l) => l.id === levelId) && (
                   <option value={levelId}>Level removed</option>
                 )}
-                {config.account_levels.map((level) => (
+                {availableLevels.map((level) => (
                   <option key={level.id} value={level.id}>
-                    {level.name}
+                    {levelLabel(level)}
                   </option>
                 ))}
               </Select>

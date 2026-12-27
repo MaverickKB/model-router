@@ -50,6 +50,8 @@ class EngineView(TypedDict):
     failure_cooldown_seconds: float
     rate_limit_cooldown_seconds: float
     models: list[ModelView]
+    resale_agreement: NotRequired[str]
+    resale_models: NotRequired[list[str]]
     has_credential: bool
     credential_type: str
     status: EngineStatus

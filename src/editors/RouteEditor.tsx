@@ -236,6 +236,25 @@ export function RouteEditor({
             }
           />
         </div>
+        {!draft.require_caller_key && (
+          <div className="setting-row">
+            <div>
+              <strong>Limit keyless access to LAN and Tailscale</strong>
+              <p>
+                Allow shared access only from direct local, LAN or Tailscale
+                connections. Forwarded requests need a key. Existing keys keep
+                their assigned permissions.
+              </p>
+            </div>
+            <Switch
+              label="Limit keyless access to LAN and Tailscale"
+              checked={!!draft.internal_free_only}
+              onChange={() =>
+                set({ ...draft, internal_free_only: !draft.internal_free_only })
+              }
+            />
+          </div>
+        )}
         <div className="setting-row">
           <div>
             <strong>Show only the route name</strong>
@@ -305,13 +324,22 @@ export function RouteEditor({
             </span>
           </button>
         )}
-        <Field label="When several models qualify">
+        <Field
+          label="When several models qualify"
+          hint={
+            draft.strategy === "task_load"
+              ? "Set each model’s specialties in Engine settings. The router matches the task and considers current load within the primary group before trying backups."
+              : undefined
+          }
+        >
           <Select
+            label="When several models qualify"
             value={draft.strategy}
             onChange={(strategy) =>
               set({ ...draft, strategy: strategy as Route["strategy"] })
             }
           >
+            <option value="task_load">Match the task and balance load</option>
             <option value="least_busy">Choose the least busy engine</option>
             <option value="ordered">Follow the selected engine order</option>
           </Select>

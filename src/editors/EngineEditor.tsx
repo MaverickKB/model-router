@@ -14,6 +14,25 @@ import { requireUnchanged, sameRecord } from "../editor-state";
 import type { Config, Engine, Model, State } from "../types";
 import { catalogHelp, engineUrls } from "../engine-addresses";
 
+import { mediaOperations } from "../mediaOperations";
+import { MediaCatalog } from "./MediaCatalog";
+
+const capabilities = [
+  { id: "text", label: "Text" },
+  { id: "tools", label: "Tools" },
+  { id: "vision", label: "Read images" },
+  { id: "streaming", label: "Streaming" },
+  { id: "video", label: "Read video" },
+  { id: "coding", label: "Coding" },
+  { id: "reasoning", label: "Reasoning" },
+  ...mediaOperations,
+];
+
+function clearResale(engine: Engine): Engine {
+  if (!engine.resale_agreement && !engine.resale_models?.length) return engine;
+  return { ...engine, resale_agreement: "", resale_models: [] };
+}
+
 function mappingRows(engine: Engine) {
   const rows = [];
   for (const [field, values] of Object.entries(engine.value_mappings)) {
@@ -63,6 +82,12 @@ export function EngineEditor({
     !sameRecord(mappings, mappingRows(original));
   useDraftGuard(dirty);
   const changedUrl = baseline && draft.base_url !== baseline.base_url;
+  const changedProvider =
+    baseline &&
+    (changedUrl ||
+      !sameRecord(baseline.aliases, draft.aliases) ||
+      baseline.kind !== draft.kind ||
+      baseline.credential_type !== draft.credential_type);
   function cancel() {
     if (busy) return;
     if (dirty && !window.confirm("Discard unsaved engine changes?")) return;
@@ -71,6 +96,10 @@ export function EngineEditor({
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (busy) return;
+    if (draft.fixed_catalog && !Object.keys(draft.model_settings).length) {
+      setError("Add at least one media model before saving.");
+      return;
+    }
     if (
       hasCredential &&
       changedUrl &&
@@ -242,7 +271,7 @@ export function EngineEditor({
             onClick={() =>
               draft.kind !== "local" &&
               set({
-                ...draft,
+                ...clearResale(draft),
                 kind: "local",
                 model_patterns: ["*"],
                 unsupported_parameters: [],
@@ -258,8 +287,10 @@ export function EngineEditor({
             onClick={() =>
               draft.kind !== "cloud" &&
               set({
-                ...draft,
+                ...clearResale(draft),
                 kind: "cloud",
+                fixed_catalog: false,
+                model_settings: draft.fixed_catalog ? {} : draft.model_settings,
                 model_patterns: [],
                 unsupported_parameters: ["chat_template_kwargs"],
               })
@@ -293,7 +324,9 @@ export function EngineEditor({
                 : "https://provider.example/v1"
             }
             value={draft.base_url}
-            onChange={(e) => set({ ...draft, base_url: e.target.value })}
+            onChange={(e) =>
+              set({ ...clearResale(draft), base_url: e.target.value })
+            }
           />
         </Field>
         {baseline && changedUrl && (
@@ -322,7 +355,11 @@ export function EngineEditor({
                   const aliases = new Set(draft.aliases);
                   aliases.add(baseline.base_url);
                   aliases.delete(base_url);
-                  set({ ...draft, base_url, aliases: [...aliases] });
+                  set({
+                    ...clearResale(draft),
+                    base_url,
+                    aliases: [...aliases],
+                  });
                 }}
               >
                 {!engineUrls(baseline).includes(draft.base_url) && (
@@ -340,7 +377,7 @@ export function EngineEditor({
           >
             <ListInput
               values={draft.aliases || []}
-              onValues={(aliases) => set({ ...draft, aliases })}
+              onValues={(aliases) => set({ ...clearResale(draft), aliases })}
               placeholder="Additional LAN, VPN or DNS URLs"
             />
           </Field>
@@ -350,7 +387,7 @@ export function EngineEditor({
             value={draft.credential_type}
             onChange={(value) =>
               set({
-                ...draft,
+                ...clearResale(draft),
                 credential_type: value as Engine["credential_type"],
               })
             }
@@ -372,7 +409,10 @@ export function EngineEditor({
             type="password"
             autoComplete="new-password"
             value={key}
-            onChange={(e) => setKey(e.target.value)}
+            onChange={(e) => {
+              if (!key && e.target.value) set(clearResale(draft));
+              setKey(e.target.value);
+            }}
             placeholder={
               draft.credential_type === "static"
                 ? hasCredential
@@ -382,46 +422,113 @@ export function EngineEditor({
             }
           />
         </Field>
+        {draft.kind === "cloud" &&
+          draft.protocol === "openai" &&
+          (draft.credential_type !== "static" ? (
+            <p className="hint">
+              OAuth connections are unavailable for billed traffic.
+            </p>
+          ) : key || changedProvider ? (
+            <p className="hint">
+              Provider changes clear resale approval. Save first, then reopen
+              Engine settings to approve specific models for billed accounts.
+            </p>
+          ) : (
+            <details
+              className="advanced"
+              open={!!draft.resale_agreement || !!draft.resale_models?.length}
+            >
+              <summary>
+                Resale for billed accounts ·{" "}
+                {draft.resale_models?.length
+                  ? draft.resale_models.length +
+                    (draft.resale_models.length === 1 ? " model" : " models")
+                  : "Off"}
+              </summary>
+              <p className="hint">
+                Only approve models your provider agreement explicitly permits
+                you to resell. You verify the terms. A saved API key, agreement
+                and matching ID are required for billed requests. Personal use
+                stays separate.
+              </p>
+              <Field
+                label="Resale agreement URL"
+                hint="Use HTTPS without credentials or query parameters. Changing the provider URL or credential clears approval."
+              >
+                <input
+                  type="url"
+                  aria-label="Resale agreement URL"
+                  pattern="https://.+"
+                  required={!!draft.resale_models?.length}
+                  maxLength={2048}
+                  placeholder="https://provider.example/terms"
+                  value={draft.resale_agreement ?? ""}
+                  onChange={(e) =>
+                    set({ ...draft, resale_agreement: e.target.value })
+                  }
+                />
+              </Field>
+              <Field
+                label="Approved model IDs"
+                hint="Separate exact model IDs with commas. Leave blank to keep resale off."
+              >
+                <ListInput
+                  aria-label="Approved model IDs"
+                  values={draft.resale_models ?? []}
+                  onValues={(resale_models) => set({ ...draft, resale_models })}
+                  placeholder="Exact IDs only, no wildcards"
+                />
+              </Field>
+            </details>
+          ))}
+        {draft.kind === "local" && draft.protocol === "openai" && (
+          <MediaCatalog engine={draft} update={set} />
+        )}
         <details className="advanced">
           <summary>
             <SlidersHorizontal size={15} />
             Engine capabilities and limits
           </summary>
-          <p className="hint">
-            Declare capabilities the engine supports when its catalog does not
-            report them.
-          </p>
-          <Field label="Catalog protocol">
-            <select
-              value={draft.catalog_protocol}
-              onChange={(e) =>
-                set({
-                  ...draft,
-                  catalog_protocol: e.target
-                    .value as Engine["catalog_protocol"],
-                })
-              }
-            >
-              <option value="openai">OpenAI compatible</option>
-              <option value="ollama">Ollama native catalog</option>
-            </select>
-          </Field>
-          <div className="choice-line">
-            {["text", "tools", "vision", "streaming"].map((cap) => (
-              <Choice
-                key={cap}
-                checked={draft.capabilities.includes(cap)}
-                onClick={() =>
-                  set({
-                    ...draft,
-                    capabilities: toggle(draft.capabilities, cap),
-                  })
-                }
-              >
-                {cap}
-              </Choice>
-            ))}
-          </div>
+          {!draft.fixed_catalog && (
+            <>
+              <p className="hint">
+                Select capabilities common to all models. Set specialties under
+                Individual models. Reading an image and generating one are
+                separate operations.
+              </p>
+              <Field label="Catalog protocol">
+                <select
+                  value={draft.catalog_protocol}
+                  onChange={(e) =>
+                    set({
+                      ...draft,
+                      catalog_protocol: e.target
+                        .value as Engine["catalog_protocol"],
+                    })
+                  }
+                >
+                  <option value="openai">OpenAI compatible</option>
+                  <option value="ollama">Ollama native catalog</option>
+                </select>
+              </Field>
+              <div className="choice-line">
+                {capabilities.map(({ id: cap, label }) => (
+                  <Choice
+                    key={cap}
+                    checked={draft.capabilities.includes(cap)}
+                    onClick={() =>
+                      set({
+                        ...draft,
+                        capabilities: toggle(draft.capabilities, cap),
+                      })
+                    }
+                  >
+                    {label}
+                  </Choice>
+                ))}
+              </div>
+            </>
+          )}
           <div className="field-pair">
             <Field label="Concurrent requests">
               <input
@@ -508,7 +615,7 @@ export function EngineEditor({
             />
           </Field>
         </details>
-        {models.length > 0 && (
+        {!draft.fixed_catalog && models.length > 0 && (
           <details className="advanced">
             <summary>Individual models</summary>
             <p className="hint">
@@ -531,7 +638,7 @@ export function EngineEditor({
                     </span>
                   </div>
                   <div className="choice-line">
-                    {["text", "tools", "vision", "streaming"].map((cap) => (
+                    {capabilities.map(({ id: cap, label }) => (
                       <Choice
                         key={cap}
                         checked={settings.capabilities.includes(cap)}
@@ -551,7 +658,7 @@ export function EngineEditor({
                           })
                         }
                       >
-                        {cap}
+                        {label}
                       </Choice>
                     ))}
                   </div>

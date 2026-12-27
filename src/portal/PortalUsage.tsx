@@ -114,13 +114,19 @@ export function PortalUsage() {
             <dd>{count(totals.estimated_tokens)}</dd>
             {history.currency && (
               <>
-                <dt>Estimated charge</dt>
+                <dt>Base token estimate</dt>
                 <dd>
                   {history.currency} {history.charge[period].toFixed(6)}
                 </dd>
               </>
             )}
           </dl>
+          {history.currency && (
+            <p className="hint">
+              This estimate uses current token rates before tier adjustments and
+              media fees. Check Overview for your account’s billing activity.
+            </p>
+          )}
           {!history.currency && (
             <p className="hint">The administrator has not set model prices.</p>
           )}

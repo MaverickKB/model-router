@@ -1,7 +1,9 @@
 import { Network, X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import "../styles.css";
 import { PortalAccount } from "./PortalAccount";
+import { PortalChat } from "./PortalChat";
+import { PortalDownloads } from "./PortalDownloads";
 import { PortalDevices } from "./PortalDevices";
 import { PortalDisabled } from "./PortalDisabled";
 import { PortalKeys } from "./PortalKeys";
@@ -11,7 +13,15 @@ import { hashToken, PortalSignIn } from "./PortalSignIn";
 import "./portal.css";
 import { usePortalState } from "./usePortalState";
 
-const TABS = ["Overview", "Usage", "API keys", "Devices", "Account"] as const;
+const TABS = [
+  "Overview",
+  "Chat",
+  "Usage",
+  "API keys",
+  "Downloads",
+  "Devices",
+  "Account",
+] as const;
 type Tab = (typeof TABS)[number];
 
 export function PortalApp() {
@@ -22,6 +32,22 @@ export function PortalApp() {
   // An activation link is honoured even while another session is signed in:
   // the form stays until the token is consumed, and /activate issues the new session.
   const [token, setToken] = useState(hashToken);
+  // A browser shares one portal cookie across tabs. Discard old chat and key
+  // views immediately on a session change, without broadcasting account data.
+  const sessions = useRef<BroadcastChannel | null>(null);
+  useEffect(() => {
+    if (!("BroadcastChannel" in window)) return;
+    const channel = new BroadcastChannel("router-portal-session");
+    sessions.current = channel;
+    channel.onmessage = () => {
+      signOut();
+      setTab("Overview");
+      setError(
+        "Your session changed in another tab. Refresh to check your account.",
+      );
+    };
+    return () => channel.close();
+  }, [signOut, setError]);
   const connecting = (
     <div className="unlock">
       <Network size={32} />
@@ -38,6 +64,7 @@ export function PortalApp() {
         token={token}
         error={error}
         onSignedIn={async (recovered) => {
+          sessions.current?.postMessage("changed");
           setError("");
           setTab(recovered ? "Account" : "Overview");
           await reload();
@@ -104,6 +131,10 @@ export function PortalApp() {
       )}
       <div className="workspace">
         <main key={me.account.id + tab}>
+          {tab === "Chat" && <PortalChat me={me} reload={reload} />}
+          {tab === "Downloads" && (
+            <PortalDownloads me={me} onKeys={() => setTab("API keys")} />
+          )}
           {tab === "Overview" && (
             <PortalOverview
               me={me}
@@ -128,7 +159,10 @@ export function PortalApp() {
               me={me}
               onChange={reload}
               onError={setError}
-              onSignedOut={signOut}
+              onSignedOut={() => {
+                sessions.current?.postMessage("changed");
+                signOut();
+              }}
             />
           )}
         </main>

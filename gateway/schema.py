@@ -6,7 +6,14 @@ from typing import Annotated, Literal
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PrivateAttr,
+    field_validator,
+    model_validator,
+)
 
 from .adapters import CATALOG_ADAPTERS
 
@@ -121,7 +128,30 @@ class Engine(NamedRecord):
     rate_limit_cooldown_seconds: float = Field(default=5, ge=0, le=300)
     watchdog: WatchdogSettings = Field(default_factory=WatchdogSettings)
     queue_timeout_seconds: float = Field(default=120, ge=1, le=3600)
+    fixed_catalog: bool = False
+    resale_agreement: str = Field(default="", max_length=2048)
+    resale_models: list[str] = Field(default_factory=list)
     credential_type: Literal["static", "xai_oauth", "codex_oauth"] = "static"
+
+    @model_validator(mode="after")
+    def catalog_and_resale(self):
+        if self.fixed_catalog:
+            if self.kind != "local" or self.protocol != "openai" or not self.model_settings:
+                raise ValueError("Choose a local OpenAI-compatible engine and declare its media models")
+            for name, settings in self.model_settings.items():
+                media = {"speech", "transcription", "image_generation"}
+                if not name.strip() or not settings.capabilities or set(settings.capabilities) - media:
+                    raise ValueError("Each fixed model needs a name and a media capability")
+        if self.resale_models or self.resale_agreement:
+            if self.kind != "cloud" or self.credential_type != "static" or self.protocol != "openai":
+                raise ValueError("Resale needs a cloud API engine with a static API key")
+            terms = urlsplit(self.resale_agreement)
+            if terms.scheme != "https" or not terms.hostname or terms.username or terms.password or terms.query:
+                raise ValueError("Enter an HTTPS agreement reference without credentials or query parameters")
+            for name in self.resale_models:
+                if not name.strip() or any(char in name for char in "*?[]"):
+                    raise ValueError("Approve exact model IDs for resale")
+        return self
 
     @model_validator(mode="after")
     def foreground_reservation_fits_capacity(self):
@@ -277,11 +307,12 @@ class Route(NamedRecord):
     enabled: bool = True
     primary: Selector = Field(default_factory=Selector)
     fallback: Selector | None = None
-    strategy: Literal["ordered", "least_busy"] = "least_busy"
+    strategy: Literal["ordered", "least_busy", "task_load"] = "least_busy"
     # Access is a property of the advertised route.  It applies equally to
     # local and cloud engines, and is deliberately independent of the global
     # operator/session settings below.
     require_caller_key: bool = False
+    internal_free_only: bool = False
     hide_served_model: bool = False
     defaults: dict = Field(default_factory=dict)
     # None keeps recovery open until the caller disconnects. Zero disables it.
@@ -306,9 +337,14 @@ class Route(NamedRecord):
 
 
 class Client(NamedRecord):
+    # Connection evidence lives on this request's copy only.
+    _internal_peer: bool = PrivateAttr(default=False)
+    _billing_terms: tuple[str, str] | None = PrivateAttr(default=None)
+    _needs_plan: bool = PrivateAttr(default=False)
+
     id: str = Field(default_factory=identifier)
     name: str = Field(min_length=1, max_length=100)
-    kind: Literal["shared", "agent", "machine", "person"] | None = None
+    kind: Literal["shared", "agent", "machine", "person", "service"] | None = None
     enabled: bool = True
     route_names: list[str] = Field(default_factory=lambda: ["auto"])
     engine_ids: list[str] = Field(default_factory=list)
@@ -317,6 +353,12 @@ class Client(NamedRecord):
     allow_direct_models: bool = False
     allow_network_auth: bool = False
     source_networks: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def service_requires_key(self):
+        if self.kind == "service" and self.allow_network_auth:
+            raise ValueError("Service clients require a dedicated caller key")
+        return self
 
     @field_validator("source_networks")
     @classmethod
@@ -353,9 +395,14 @@ class TokenBudget(Record):
     window_seconds: int = Field(ge=60, le=30 * 86400)
 
 
+MediaOperation = Literal["speech", "transcription", "image_generation"]
+
+
 class ModelPrice(Record):
     """Rates for usage estimates and opt-in monetary account plans."""
 
+    media_fees: dict[MediaOperation, Annotated[float, Field(gt=0, allow_inf_nan=False)]] = Field(default_factory=dict)
+    media_tokens: dict[MediaOperation, Annotated[int, Field(gt=0)]] = Field(default_factory=dict)
     model_pattern: str = Field(min_length=1, max_length=200)
     prompt_per_million: float = Field(ge=0)
     completion_per_million: float = Field(ge=0)
@@ -386,9 +433,18 @@ class AccountLevel(NamedRecord):
     model_patterns: list[str] = Field(default_factory=lambda: ["*"])
     allow_cloud: bool = False
     allow_direct_models: bool = False
+    closed_to_new: bool = False
+    access_type: Literal["standard", "paid", "vip"] = "standard"
+    price_percent: int = Field(default=100, ge=1, le=10000)
     # None means unlimited.
     token_budget: TokenBudget | None = None
     max_concurrency: int | None = Field(default=None, ge=1, le=10000)
+
+    @model_validator(mode="after")
+    def unlimited_vip(self):
+        if self.access_type == "vip" and (self.token_budget or self.max_concurrency):
+            raise ValueError("Remove budget and concurrency limits before choosing VIP")
+        return self
 
 
 class AccountsSettings(Record):
@@ -495,6 +551,11 @@ class Configuration(Record):
         previous_engines = {engine.id: engine for engine in previous.engines}
         for engine in self.engines:
             old = previous_engines.get(engine.id)
+            if old and engine.resale_models and (
+                engine.endpoint_urls != old.endpoint_urls
+                or engine.credential_type != old.credential_type
+            ):
+                raise ValueError("Clear resale approval before changing provider or credentials")
             changed = set(engine.endpoint_urls) - set(old.endpoint_urls if old else [])
             if old is None or engine.base_url != old.base_url:
                 changed.add(engine.base_url)
@@ -517,6 +578,9 @@ class Configuration(Record):
             self.account_levels
         ):
             raise ValueError("Level names must be unique")
+        for client in self.clients:
+            if client.kind == "service" and client.id == self.security.anonymous_client_id:
+                raise ValueError("A service client cannot provide shared access")
         if self.security.anonymous_client_id and not any(
             c.id == self.security.anonymous_client_id for c in self.clients
         ):

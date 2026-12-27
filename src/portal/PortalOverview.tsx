@@ -67,6 +67,11 @@ export function PortalOverview({
                   <strong>{route.name}</strong>
                   <span>
                     {(route.purpose ? route.purpose + " · " : "") +
+                      (route.operations?.length
+                        ? route.operations
+                            .map((operation) => operation.replaceAll("_", " "))
+                            .join(", ") + " · "
+                        : "") +
                       (route.ready ? "Ready" : "No engine is ready right now")}
                   </span>
                 </li>
@@ -76,6 +81,27 @@ export function PortalOverview({
             <p className="hint">This level allows no routes yet.</p>
           )}
           <dl className="portal-facts">
+            {level.access_type === "vip" && (
+              <>
+                <dt>VIP access</dt>
+                <dd>Unlimited on assigned routes</dd>
+              </>
+            )}
+            {level.access_type === "paid" && me.billing?.mode === "off" && (
+              <>
+                <dt>Billing</dt>
+                <dd>Ask the administrator to assign your plan.</dd>
+              </>
+            )}
+            {me.billing &&
+              me.billing.mode !== "off" &&
+              me.billing.unit !== "tokens" &&
+              level.price_percent && (
+                <>
+                  <dt>Usage rate</dt>
+                  <dd>{level.price_percent}% of base rates</dd>
+                </>
+              )}
             <dt>Cloud engines</dt>
             <dd>{level.allow_cloud ? "Yes" : "No"}</dd>
             <dt>Direct model IDs</dt>

@@ -61,10 +61,11 @@ export function PortalDevices({
                   </strong>
                   <small>
                     {device.source_address} ·{" "}
-                    {device.via === "device"
-                      ? "registered device"
-                      : `key ${device.credential_name}`}{" "}
-                    · {dateLabel(device.last_seen)}
+                    {device.via === "portal" && "Web chat"}
+                    {device.via === "device" && "registered device"}
+                    {device.via === "key" &&
+                      `key ${device.credential_name}`} ·{" "}
+                    {dateLabel(device.last_seen)}
                     {device.software && device.reported_name
                       ? ` · ${device.software}`
                       : ""}
@@ -75,7 +76,7 @@ export function PortalDevices({
           </ul>
         ) : (
           <p className="hint">
-            Nothing yet. Connections that use your keys appear here.
+            Your web chat and API connections will appear here.
           </p>
         )}
       </div>

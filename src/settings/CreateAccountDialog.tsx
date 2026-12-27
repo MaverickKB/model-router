@@ -1,3 +1,4 @@
+import { defaultLevel, levelLabel } from "./levelOptions";
 import { useDraftGuard } from "../draftGuard";
 import { useState } from "react";
 import { post } from "../api";
@@ -18,12 +19,14 @@ export function CreateAccountDialog({
   onCreated: () => Promise<void> | void;
   onClose: () => void;
 }) {
-  const levels = config.account_levels;
+  const levels = config.account_levels.filter((level) => !level.closed_to_new);
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [sendEmail, setSendEmail] = useState(true);
   const [name, setName] = useState("");
-  const [levelId, setLevelId] = useState(levels[0]?.id || "");
+  const [initialLevel] = useState(() => defaultLevel(levels));
+  const [levelId, setLevelId] = useState(initialLevel);
+  const selectedLevel = levels.find((level) => level.id === levelId);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{
@@ -31,8 +34,7 @@ export function CreateAccountDialog({
     activation: ActivationLink;
   } | null>(null);
   const changed =
-    !result &&
-    (!!username || !!email || !!name || levelId !== (levels[0]?.id || ""));
+    !result && (!!username || !!email || !!name || levelId !== initialLevel);
   useDraftGuard(changed);
   function close() {
     if (busy) return;
@@ -53,6 +55,7 @@ export function CreateAccountDialog({
       <form
         onSubmit={async (event) => {
           event.preventDefault();
+          if (!selectedLevel) return;
           setBusy(true);
           setError("");
           try {
@@ -122,10 +125,15 @@ export function CreateAccountDialog({
           </label>
         )}
         <Field label="Level">
-          <Select label="Level" value={levelId} onChange={setLevelId}>
+          <Select
+            label="Level"
+            value={selectedLevel?.id ?? ""}
+            onChange={setLevelId}
+          >
+            {!selectedLevel && <option value="">Choose a level</option>}
             {levels.map((level) => (
               <option key={level.id} value={level.id}>
-                {level.name}
+                {levelLabel(level)}
               </option>
             ))}
           </Select>
@@ -139,7 +147,7 @@ export function CreateAccountDialog({
           <button type="button" onClick={close} disabled={busy}>
             Cancel
           </button>
-          <button className="primary" disabled={busy || !levelId}>
+          <button className="primary" disabled={busy || !selectedLevel}>
             {busy ? "Creating…" : "Create invitation"}
           </button>
         </footer>

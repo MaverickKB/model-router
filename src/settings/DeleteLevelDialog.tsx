@@ -1,3 +1,4 @@
+import { defaultLevel, levelLabel } from "./levelOptions";
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { Dialog, Field, Select } from "../components";
@@ -19,7 +20,9 @@ export function DeleteLevelDialog({
   onDeleted: () => void;
 }) {
   const others = config.account_levels.filter((l) => l.id !== level.id);
-  const [target, setTarget] = useState(others[0]?.id || "");
+  const eligible = others.filter((l) => !l.closed_to_new);
+  const [target, setTarget] = useState(() => defaultLevel(eligible));
+  const selectedLevel = eligible.find((l) => l.id === target);
   const [referencing, setReferencing] = useState<AccountSummary[] | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -36,6 +39,7 @@ export function DeleteLevelDialog({
       <form
         onSubmit={async (event) => {
           event.preventDefault();
+          if (!selectedLevel) return;
           setBusy(true);
           setError("");
           try {
@@ -62,23 +66,24 @@ export function DeleteLevelDialog({
             ? "Checking which accounts use this level…"
             : `${count} account${count === 1 ? "" : "s"} use${count === 1 ? "s" : ""} this level. Each is moved to the chosen level before the level is removed; their keys then grant that level's access.`}
         </p>
-        {others.length ? (
+        {eligible.length ? (
           <Field label="Move accounts to…">
             <Select
               label="Move accounts to…"
-              value={target}
+              value={selectedLevel?.id ?? ""}
               onChange={setTarget}
             >
-              {others.map((l) => (
+              {!selectedLevel && <option value="">Choose a level</option>}
+              {eligible.map((l) => (
                 <option key={l.id} value={l.id}>
-                  {l.name}
+                  {levelLabel(l)}
                 </option>
               ))}
             </Select>
           </Field>
         ) : (
           <p className="hint">
-            Add another level first so these accounts keep access.
+            Add or reopen another level first so these accounts keep access.
           </p>
         )}
         {error && (
@@ -92,7 +97,7 @@ export function DeleteLevelDialog({
           </button>
           <button
             className="primary"
-            disabled={busy || referencing === null || !target}
+            disabled={busy || referencing === null || !selectedLevel}
           >
             {busy ? "Moving…" : "Move accounts and remove level"}
           </button>

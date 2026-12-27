@@ -219,7 +219,9 @@ export function RouteAccess({
             <p className="hint">
               {route.require_caller_key
                 ? "This route requires a caller key."
-                : "A key is optional only when network or default permissions allow this route."}{" "}
+                : route.internal_free_only
+                  ? "Keyless access requires a direct local, LAN or Tailscale connection and matching permissions."
+                  : "A key is optional only when network or default permissions allow this route."}{" "}
               Capacity and request features are checked when the app sends a
               request.
             </p>

@@ -114,7 +114,7 @@ async def observe(store: Store, request: Request, policy: Client | None) -> dict
         name = "Console route test"
     elif basis == "api_key" and policy is not None:
         name = policy.name
-    elif basis in {"account_key", "registered_device"} and principal_label:
+    elif basis in {"account_key", "registered_device", "portal_session"} and principal_label:
         name = principal_label
     else:
         name = reported_name or UNNAMED_CALLER

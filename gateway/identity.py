@@ -16,7 +16,7 @@ from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from .accounts.principal import derive_principal, level_for
-from .request_policy import resolve_unkeyed_policy
+from .request_policy import internal_address, resolve_unkeyed_policy
 from .schema import Client
 from .security.credentials import bootstrap_key, digest, verify
 from .security.limits import RateLimit
@@ -165,6 +165,14 @@ class Identity:
             raise HTTPException(403, "Settings require a same-origin operator request")
 
     async def identify(self, request: Request) -> Client:
+        principal = await self._resolve(request)
+        # The configured object is shared between concurrent clients.
+        client = principal.model_copy()
+        source = request.client.host if request.client else None
+        client._internal_peer = internal_address(source) and not forwarded_request(request)
+        return client
+
+    async def _resolve(self, request: Request) -> Client:
         request.state.authentication_error = None
         # The proxy re-identifies before every attempt. Account state must
         # describe this identification only, so a path that establishes no
@@ -173,6 +181,21 @@ class Identity:
         request.state.key_id = None
         request.state.device_id = None
         request.state.principal_label = None
+        expected = getattr(request.state, "portal_account_id", None)
+        if expected is not None:
+            account = await request.app.state.portal.require_account(request, True)
+            if account["id"] != expected:
+                raise HTTPException(403, "Portal account changed")
+            level = level_for(self.store.config(), account["level_id"])
+            if level is None:
+                raise HTTPException(403, "Account level is unavailable")
+            request.state.account_id = expected
+            request.state.caller_key_present = True
+            request.state.identity_basis = "portal_session"
+            request.state.principal_label = f"{account['name']} · Web chat"
+            principal = derive_principal(account, level, self.store)
+            principal.allow_direct_models = False
+            return principal
         auth = request.headers.get("Authorization", "")
         unusable_auth = bool(auth)
         if auth and auth[:7].casefold() == "bearer ":
@@ -216,7 +239,7 @@ class Identity:
             address = ipaddress.ip_address(request.client.host)
         except (ValueError, AttributeError):
             address = None
-        if address is not None:
+        if address is not None and not forwarded_request(request):
             principal = await self._identify_device(request, config, address)
             if principal is not None:
                 return principal
@@ -255,7 +278,7 @@ class Identity:
         request.state.key_id = match["key_id"]
         request.state.device_id = None
         request.state.principal_label = f"{account['name']} · {match['key_name']}"
-        return derive_principal(account, level)
+        return derive_principal(account, level, self.store)
 
     async def _identify_device(self, request: Request, config, address) -> Client | None:
         """A pre-registered source address, only while both switches are on.
@@ -291,7 +314,7 @@ class Identity:
         request.state.key_id = None
         request.state.device_id = device["id"]
         request.state.principal_label = f"{account['name']} · {device['name']}"
-        return derive_principal(account, level)
+        return derive_principal(account, level, self.store)
 
     async def login(self, request: Request):
         if not self.origin_allowed(request):

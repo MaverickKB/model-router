@@ -11,8 +11,8 @@ import httpx
 from anyio import CancelScope
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
-from starlette.responses import Response
 from starlette.background import BackgroundTask
+from starlette.responses import Response
 
 from .accounts.billing import Billing
 from .accounts.limits import (
@@ -22,22 +22,22 @@ from .accounts.limits import (
     UsageMeter,
     window_start,
 )
-from .usage_principals import resolve as resolve_principal
-from .usage_principals import row as principal_row
-from .usage_report import CONSOLE_LABEL, CONSOLE_SOURCE
 from .accounts.principal import level_for
-from .discovery import DiscoveryService, Observation
 from .debug_capture import DebugBuffer
-from .identity import Identity
+from .discovery import DiscoveryService, Observation
 from .durable import durable
-from .performance import ServedTiming
+from .identity import Identity
+from .media import MEDIA_PATHS, media_request_body, media_response_type
 from .model_visibility import PublicStream, public_document
+from .performance import ServedTiming
 from .routing import apply_defaults, decide
 from .schema import Client
 from .store import Store
 from .stream_protocol import CompletionMarker, StreamOpening
+from .usage_principals import resolve as resolve_principal
+from .usage_principals import row as principal_row
+from .usage_report import CONSOLE_LABEL, CONSOLE_SOURCE
 from .watchdog import Watchdog, WatchdogTrip
-
 
 # One recovery loop can reject admission thousands of times; keep recent
 # evidence only, and count every rejection separately.
@@ -258,6 +258,17 @@ class Proxy:
         self.billing = Billing(store, self.limits)
         self.limits.ledger.seed(store.open_usage_windows(time.time()))
 
+    def _decision(self, request, config, client, payload, caller_key_present):
+        views = self.discovery.views()
+        media = getattr(request.state, "media_capability", None)
+        if media:
+            views = [engine for engine in views if engine["protocol"] == "openai"]
+        return decide(
+            config, views, client, payload,
+            caller_key_present=caller_key_present,
+            required_capabilities={media} if media else None,
+        )
+
     async def dispatch(self, request: Request, payload: dict, client: Client):
         validate_payload(payload)
         origin = getattr(request.state, "origin", None)
@@ -271,13 +282,8 @@ class Proxy:
         recovery_enabled = recovery_seconds is None or recovery_seconds > 0
         caller_key_present = getattr(request.state, "caller_key_present", True)
         operator_test = getattr(request.state, "identity_basis", "") == "operator_test"
-        decision = decide(
-            config,
-            self.discovery.views(),
-            client,
-            payload,
-            caller_key_present=caller_key_present,
-        )
+        media = getattr(request.state, "media_capability", None)
+        decision = self._decision(request, config, client, payload, caller_key_present)
         background = payload.get("priority") == "background"
         event = getattr(request.state, "router_event", None) or {
             "id": getattr(request.state, "router_request_id", None) or uuid4().hex,
@@ -301,7 +307,8 @@ class Proxy:
         admission = None
         # Every request counts its output for performance history. Only an
         # account admission also settles those counts against a budget.
-        meter = UsageMeter(payload)
+        meter_payload = {"prompt": payload["input"]} if media == "speech" else payload
+        meter = UsageMeter(meter_payload)
         timing = ServedTiming()
         account_id = getattr(request.state, "account_id", None)
         started = getattr(request.state, "router_started", None) or time.monotonic()
@@ -315,7 +322,7 @@ class Proxy:
         principal_window = window_start(time.time(), REPORTING_WINDOW_SECONDS)
         await durable(self.store.begin_event, event)
         debug_buffer = None
-        if self.debug is not None:
+        if self.debug is not None and not media:
             asyncio.create_task(
                 asyncio.to_thread(
                     self.debug.capture_request,
@@ -445,7 +452,10 @@ class Proxy:
             def persist():
                 nonlocal terminal_saved
                 if admission is not None:
-                    self.billing.settle(event["id"], usage)
+                    self.billing.settle(
+                        event["id"], usage,
+                        media_capability=media if status == "completed" else None,
+                    )
                 self.store.event(event)
                 # A late disconnect may run cleanup again after the commit.
                 terminal_saved = status != "recovering"
@@ -530,8 +540,9 @@ class Proxy:
                 client = await self.identity.identify(request)
                 if getattr(request.state, "account_id", None) != account_id:
                     raise HTTPException(403, "Account access was removed")
-                decision = decide(self.store.config(), self.discovery.views(), client, payload,
-                                  caller_key_present=request.state.caller_key_present)
+                decision = self._decision(
+                    request, self.store.config(), client, payload, request.state.caller_key_present
+                )
                 event["decision"] = decision
                 if decision["candidates"]:
                     break
@@ -547,7 +558,7 @@ class Proxy:
                 await finish("denied", 403)
                 raise HTTPException(403, "Account access was removed")
             outcome = self.limits.admit(
-                account_id, level, payload, decision, time.time()
+                account_id, level, meter_payload, decision, time.time()
             )
             if isinstance(outcome, Refusal):
                 event["limit"] = {
@@ -604,12 +615,8 @@ class Proxy:
                 caller_key_present = (
                     True if operator_test else request.state.caller_key_present
                 )
-                fresh = decide(
-                    current_config,
-                    self.discovery.views(),
-                    current_client,
-                    payload,
-                    caller_key_present=caller_key_present,
+                fresh = self._decision(
+                    request, current_config, current_client, payload, caller_key_present
                 )
                 event.update(
                     client_id=current_client.id,
@@ -645,7 +652,8 @@ class Proxy:
                     for k, v in fresh.get("defaults", {}).items()
                     if k not in engine.unsupported_parameters
                 }
-                body = apply_defaults(payload, optional_defaults)
+                # Chat defaults, e.g. max_tokens, are not valid media options.
+                body = payload.copy() if media else apply_defaults(payload, optional_defaults)
                 body["model"] = candidate["model"]
                 body.pop("session_id", None)
                 for field, mapping in engine.value_mappings.items():
@@ -673,7 +681,9 @@ class Proxy:
                     # Per attempt: a retry to an engine that cannot take the option
                     # must not inherit the flag from an attempt that was not served.
                     event.pop("stream_options_injected", None)
-                if engine.protocol == "systemone":
+                if media:
+                    path = MEDIA_PATHS[media]
+                elif engine.protocol == "systemone":
                     path = "/api/evaluate"
                     body.pop("model", None)
                     body.pop("stream", None)
@@ -686,7 +696,8 @@ class Proxy:
                     path = "/chat/completions"
                 if admission is not None:
                     refusal = self.billing.reserve(
-                        account_id, event["id"], current_config, candidate["model"], body
+                        account_id, event["id"], current_config, candidate["model"], body,
+                        media_capability=media,
                     )
                     if refusal:
                         event["limit"] = {"code": refusal.code, "retry_after": None}
@@ -749,9 +760,8 @@ class Proxy:
                     req = self.http.build_request(
                         "POST",
                         engine.base_url + path,
-                        json=body,
+                        **media_request_body(request, body),
                         headers={
-                            "Content-Type": "application/json",
                             "Accept-Encoding": "identity",
                             **await self.discovery.headers(engine),
                             **(
@@ -870,12 +880,27 @@ class Proxy:
                             upstream, engine.max_response_bytes
                         )
                     timing.mark_body_read()
-                    meter.feed_json(content)
+                    if media != "speech":
+                        meter.feed_json(content)
                     code = upstream.status_code
                     content_type = upstream.headers.get(
                         "content-type", "application/json"
                     )
-                    if self.debug is not None:
+                    if media:
+                        receipt["Cache-Control"] = "no-store"
+                        receipt["X-Content-Type-Options"] = "nosniff"
+                        if upstream.is_success:
+                            content_type = media_response_type(media, body, content_type, content, alias)
+                            if not content_type:
+                                await connection.release()
+                                await finish("failed", 502)
+                                return JSONResponse(
+                                    {"error": {"message": "Unexpected media response from serving endpoint"}},
+                                    status_code=502, headers=receipt,
+                                )
+                        else:
+                            content_type = "application/json" if "application/json" in content_type else "text/plain"
+                    elif self.debug is not None:
                         await asyncio.to_thread(
                             self.debug.capture_response,
                             event["id"],
@@ -887,8 +912,10 @@ class Proxy:
                         obs.last_success = time.time()
                     await finish("completed" if upstream.is_success else "failed", code)
                     await connection.release()
-                    if alias:
-                        content = public_document(content, alias, candidate["model"], failed=not upstream.is_success)
+                    if alias and (not media or not upstream.is_success or content_type == "application/json"):
+                        content = public_document(
+                            content, alias, candidate["model"], failed=not upstream.is_success, media=media,
+                        )
                         content_type = "application/json"
                     return Response(
                         content,
@@ -966,10 +993,12 @@ class Proxy:
         # runs, so authorization refusals must resolve here to keep a 403 a 403.
         require_origin_route(request, payload["model"].strip())
         route = next((route for route in self.store.config().routes if route.name == payload.get("model")), None)
-        preflight = decide(self.store.config(), self.discovery.views(), client, payload,
-                           caller_key_present=getattr(request.state, "caller_key_present", True))
+        preflight = self._decision(
+            request, self.store.config(), client, payload,
+            getattr(request.state, "caller_key_present", True),
+        )
         if (payload.get("stream") and route and route.enabled and route.recovery_seconds != 0
-                and preflight.get("status") not in {400, 401, 403, 404}):
+                and preflight.get("status") not in {400, 401, 403, 404, 429}):
             # Recovery owns one downstream stream. Heartbeats keep it connected
             # while discovery or an accepted upstream request is working.
             request.state.router_request_id = uuid4().hex

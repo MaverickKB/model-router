@@ -8,6 +8,26 @@ import ipaddress
 
 from .schema import Client, Configuration
 
+# Only classify the socket peer. A proxy cannot vouch for an internal client.
+INTERNAL_NETWORKS = (
+    ipaddress.ip_network("127.0.0.0/8"),
+    ipaddress.ip_network("::1/128"),
+    ipaddress.ip_network("10.0.0.0/8"),
+    ipaddress.ip_network("172.16.0.0/12"),
+    ipaddress.ip_network("192.168.0.0/16"),
+    ipaddress.ip_network("100.64.0.0/10"),
+    ipaddress.ip_network("fc00::/7"),
+)
+
+
+def internal_address(source: str | None) -> bool:
+    try:
+        peer = ipaddress.ip_address(source)
+    except (TypeError, ValueError):
+        return False
+    address = getattr(peer, "ipv4_mapped", None) or peer
+    return any(address in network for network in INTERNAL_NETWORKS)
+
 
 def resolve_unkeyed_policy(
     config: Configuration, source: str | None

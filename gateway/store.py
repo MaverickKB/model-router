@@ -20,10 +20,10 @@ from .caller_sources import source_identity as caller_source_identity
 from .engine_identity import merged_configuration
 from .migration import configuration as migrate_configuration
 from .network.caller_evidence import DiscoveryCallerEvidence
-from .source_names import SourceNames
 from .network.report import write_json
 from .schema import Configuration
 from .security.credentials import CredentialCipher, digest, verify
+from .source_names import SourceNames
 
 ACTIVATION_SECONDS = 72 * 3600
 RECOVERY_PREFIX = "mrf_"
@@ -432,10 +432,25 @@ class Store:
             if config.revision != current.revision:
                 raise Conflict("Settings changed elsewhere. Refresh before saving.")
             config.validate_endpoint_changes(current)
+            for engine in config.engines:
+                if engine.id in (engine_secrets or {}) and engine.resale_models:
+                    if engine_secrets[engine.id] != self.secret(engine.id):
+                        raise ValueError("Clear resale approval before replacing the API key")
             # Accounts reference levels by id from outside the revisioned blob,
             # so a level with accounts is refused rather than silently orphaned.
             kept_levels = {level.id for level in config.account_levels}
             counts = self.level_account_counts()
+            vip_levels = {
+                level.id
+                for level in config.account_levels
+                if level.access_type == "vip"
+            }
+            if vip_levels:
+                for account in self._accounts.values():
+                    if account["level_id"] in vip_levels and self.has_billing_plan(
+                        account["id"]
+                    ):
+                        raise ValueError("Close billing on all accounts before making this level VIP.")
             for level in current.account_levels:
                 if level.id not in kept_levels and counts.get(level.id):
                     raise ValueError(
@@ -515,6 +530,9 @@ class Store:
         if engine_id == "operator":
             raise ValueError("Operator identity is separate from provider credentials")
         with self.lock:
+            for engine in self._config.engines:
+                if engine.id == engine_id and engine.resale_models and value != self.secret(engine_id):
+                    raise Conflict("Clear resale approval before replacing the API key")
             if value:
                 self.db.execute(
                     "INSERT OR REPLACE INTO secrets VALUES (?, ?)",
@@ -928,6 +946,21 @@ class Store:
             key=lambda account: account["username"],
         )
 
+    def billing_terms(self, account_id: str) -> tuple[str, str] | None:
+        """Return only the pricing inputs used to filter account destinations."""
+        with self.lock:
+            row = self.db.execute(
+                "SELECT body FROM billing_plans WHERE account_id=?", (account_id,)
+            ).fetchone()
+            if row:
+                plan = json.loads(row[0])
+                if plan["mode"] != "off":
+                    return plan["unit"], plan["currency"]
+            return None
+
+    def has_billing_plan(self, account_id: str) -> bool:
+        return self.billing_terms(account_id) is not None
+
     def account_snapshot(self, account_id: str) -> dict | None:
         account = self._accounts.get(account_id)
         return dict(account) if account else None
@@ -943,8 +976,10 @@ class Store:
         return counts
 
     def _require_level(self, level_id: str):
-        if not any(level.id == level_id for level in self._config.account_levels):
-            raise ValueError("Level does not exist")
+        for level in self._config.account_levels:
+            if level.id == level_id:
+                return level
+        raise ValueError("Level does not exist")
 
     def _require_account(self, account_id: str):
         if account_id not in self._accounts:
@@ -976,7 +1011,8 @@ class Store:
     def create_account(self, username: str, name: str, level_id: str, *, email="") -> dict:
         name = self._account_name(name)
         with self.lock:
-            self._require_level(level_id)
+            if self._require_level(level_id).closed_to_new:
+                raise ValueError("This level is closed to new members")
             if username in self._accounts_by_username:
                 raise ValueError("Username is already taken")
             # Account ids double as principal ids next to clients and levels.
@@ -1010,7 +1046,11 @@ class Store:
         with self.lock:
             self._require_account(account_id)
             if level_id is not None:
-                self._require_level(level_id)
+                level = self._require_level(level_id)
+                if level.closed_to_new and level_id != self._accounts[account_id]["level_id"]:
+                    raise ValueError("This level is closed to new members")
+                if level.access_type == "vip" and self.has_billing_plan(account_id):
+                    raise ValueError("Close billing before moving this account to VIP.")
             with self.db:
                 for column, value in (
                     ("name", name),

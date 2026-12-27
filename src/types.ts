@@ -33,6 +33,9 @@ export interface Engine {
   max_response_bytes: number;
   failure_cooldown_seconds: number;
   rate_limit_cooldown_seconds: number;
+  resale_agreement?: string;
+  resale_models?: string[];
+  fixed_catalog?: boolean;
   credential_type: "static" | "xai_oauth" | "codex_oauth";
 }
 export interface EngineView extends Engine {
@@ -59,7 +62,8 @@ export interface Route {
   enabled: boolean;
   primary: Selector;
   fallback: Selector | null;
-  strategy: "ordered" | "least_busy";
+  strategy: "ordered" | "least_busy" | "task_load";
+  internal_free_only?: boolean;
   require_caller_key: boolean;
   hide_served_model?: boolean;
   defaults: Record<string, unknown>;
@@ -67,7 +71,7 @@ export interface Route {
 export interface Client {
   id: string;
   name: string;
-  kind?: "shared" | "agent" | "machine" | "person" | null;
+  kind?: "shared" | "agent" | "machine" | "person" | "service" | null;
   enabled: boolean;
   route_names: string[];
   engine_ids: string[];
@@ -110,6 +114,9 @@ export interface TokenBudget {
   window_seconds: number;
 }
 export interface AccountLevel {
+  closed_to_new?: boolean;
+  access_type?: "standard" | "vip" | "paid";
+  price_percent?: number;
   id: string;
   name: string;
   description: string;
@@ -127,6 +134,8 @@ export interface AccountsSettings {
   session_hours: number;
 }
 export interface ModelPrice {
+  media_fees?: Record<string, number>;
+  media_tokens?: Record<string, number>;
   model_pattern: string;
   prompt_per_million: number;
   completion_per_million: number;
@@ -524,6 +533,7 @@ export interface CallerUsageDetail {
 }
 
 export interface UsageSummary {
+  services?: (UsageRanges & { id: string; name: string })[];
   generated_at: number;
   accounting_since: number | null;
   currency: string;

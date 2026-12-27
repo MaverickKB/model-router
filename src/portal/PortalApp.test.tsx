@@ -576,3 +576,113 @@ it("refreshes usage and switches history periods independently of the budget", a
   await user.click(screen.getByRole("button", { name: "Refresh usage" }));
   expect(await screen.findByText(/Budget reached/)).toBeVisible();
 });
+
+it("sends only this account's chat route and clears conversation on leaving", async () => {
+  const user = userEvent.setup();
+  const me = fixtureMe();
+  me.level!.routes.push({
+    name: "images",
+    purpose: "Image generation",
+    ready: true,
+    operations: ["image_generation"],
+  });
+  const submit = vi.fn(() => ({ body: { reply: "A private answer" } }));
+  const calls = stubFetch({
+    "GET /api/v1/portal/status": () => ({ body: enabled }),
+    "GET /api/v1/portal/me": () => ({ body: me }),
+    "POST /api/v1/portal/chat": submit,
+  });
+  render(<PortalApp />);
+  await user.click(await screen.findByRole("button", { name: "Chat" }));
+  expect(screen.getByLabelText("Chat route")).toHaveValue("chat");
+  expect(screen.queryByRole("option", { name: /images/ })).toBeNull();
+  await user.type(screen.getByLabelText("Message"), "Hi{Enter}");
+  expect(await screen.findByText("A private answer")).toBeVisible();
+  expect(submit).toHaveBeenCalledWith({
+    account_id: "acct1",
+    route: "chat",
+    messages: [{ role: "user", content: "Hi" }],
+  });
+  await user.click(screen.getByRole("button", { name: "Devices" }));
+  await user.click(screen.getByRole("button", { name: "Chat" }));
+  expect(screen.queryByText("A private answer")).toBeNull();
+  expect(calls.every((call) => call.includes("/api/v1/portal/"))).toBe(true);
+});
+
+it("discards stale chat on an account change and offers only available packages", async () => {
+  const user = userEvent.setup();
+  let current = fixtureMe();
+  stubFetch({
+    "GET /api/v1/portal/status": () => ({ body: enabled }),
+    "GET /api/v1/portal/me": () => ({ body: current }),
+    "POST /api/v1/portal/chat": () => {
+      current = fixtureMe({
+        account: {
+          ...current.account,
+          id: "acct2",
+          name: "Bob",
+          username: "bob",
+        },
+      });
+      return { status: 409, body: { detail: "Account changed" } };
+    },
+    "GET /api/v1/portal/downloads": () => ({
+      body: {
+        files: [
+          {
+            url: "/api/v1/portal/downloads/desktop.zip",
+            label: "Windows",
+            size: 1048576,
+          },
+        ],
+      },
+    }),
+  });
+  render(<PortalApp />);
+  await user.click(await screen.findByRole("button", { name: "Chat" }));
+  await user.type(screen.getByLabelText("Message"), "private draft{Enter}");
+  expect(await screen.findByText("Bob")).toBeVisible();
+  expect(screen.getByLabelText("Message")).toHaveValue("");
+  expect(screen.queryByText("private draft")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Downloads" }));
+  expect(await screen.findByRole("link", { name: /Windows/ })).toHaveAttribute(
+    "href",
+    "/api/v1/portal/downloads/desktop.zip",
+  );
+  expect(
+    screen.getByRole("button", { name: "Download config.yaml" }),
+  ).toBeEnabled();
+  expect(screen.queryByRole("link", { name: /macOS/ })).toBeNull();
+});
+
+it("offers only assigned tasks and keeps remote image links opt-in", async () => {
+  const user = userEvent.setup();
+  const me = fixtureMe();
+  me.level!.routes[0].operations = ["text", "vision"];
+  me.level!.routes.push({
+    name: "image-route",
+    purpose: "Art",
+    ready: true,
+    operations: ["image_generation"],
+  });
+  const renderImage = vi.fn(() => ({
+    body: { url: "https://cdn.example.org/picture.png" },
+  }));
+  stubFetch({
+    "GET /api/v1/portal/status": () => ({ body: enabled }),
+    "GET /api/v1/portal/me": () => ({ body: me }),
+    "POST /api/v1/portal/images/generations": renderImage,
+  });
+  render(<PortalApp />);
+  await user.click(await screen.findByRole("button", { name: "Chat" }));
+  expect(screen.queryByRole("option", { name: "Text to speech" })).toBeNull();
+  await user.selectOptions(screen.getByLabelText("Task"), "image_generation");
+  expect(screen.getByLabelText("Route")).toHaveValue("image-route");
+  await user.type(screen.getByLabelText("Describe the image"), "garden");
+  await user.click(screen.getByRole("button", { name: "Generate image" }));
+  expect(
+    await screen.findByRole("link", { name: "Open image on cdn.example.org" }),
+  ).toHaveAttribute("rel", "noreferrer noopener");
+  expect(screen.queryByRole("img")).toBeNull();
+  expect(renderImage).toHaveBeenCalledWith({ prompt: "garden" });
+});

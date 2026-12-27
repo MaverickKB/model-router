@@ -62,6 +62,39 @@ export function UsageView({
         <>
           <PeriodSummary period={period} summary={summary} />
           <TrafficSnapshot events={events} />
+          {summary.services && summary.services.length > 0 && (
+            <section aria-labelledby="usage-services-heading">
+              <h2 id="usage-services-heading">Administrative services</h2>
+              <p className="hint">
+                Each service tracks its own key across devices. These requests
+                are already counted in the totals above.
+              </p>
+              <table className="usage-table">
+                <thead>
+                  <tr>
+                    <th>Service</th>
+                    <th>Tokens</th>
+                    <th>Requests</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {summary.services.map((service) => (
+                    <tr key={service.id}>
+                      <td>
+                        <strong>{service.name}</strong>
+                      </td>
+                      <td data-label="Tokens">
+                        {count(service[period].total_tokens)}
+                      </td>
+                      <td data-label="Requests">
+                        {count(service[period].requests)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+          )}
           <CallerTable callers={summary.callers} period={period} />
           <ModelTable models={summary.models} period={period} />
           <AccountTable accounts={accounts} />

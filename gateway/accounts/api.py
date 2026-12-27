@@ -12,15 +12,18 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import Field, field_validator
 
+from ..media import MEDIA_PATHS
 from ..routing import decide, matches, private_routes
 from ..schema import AccountLevel, Configuration, Record
 from ..security.credentials import verify
 from ..store import Store
 from ..usage_report import account_report, portal_usage
-from .payments import admin_payments, portal_payments, view as billing_view
 from .devices import PEER_RULE, canonical_address, peer_bound, shadowing
+from .downloads import add_portal_clients
 from .limits import AccountLimits
 from .mail import AccountMail, add_mail_routes, mailbox
+from .payments import admin_payments, portal_payments
+from .payments import view as billing_view
 from .principal import derive_principal, level_for
 
 USERNAME = re.compile(r"^[a-z0-9][a-z0-9._-]{1,63}$")
@@ -162,33 +165,51 @@ def account_summary(
 
 
 def level_view(
-    config: Configuration, views: list, account: dict, level: AccountLevel
+    config: Configuration, views: list, account: dict, level: AccountLevel, store: Store
 ) -> dict:
-    """What the level lets this account use, with readiness from the same decision as /v1/models."""
-    principal = derive_principal(account, level)
+    """Advertise account operations through the same permissions as live requests."""
+    principal = derive_principal(account, level, store)
+    chat_views = [engine for engine in views if engine["protocol"] != "xai_tts"]
+    media_views = [engine for engine in views if engine["protocol"] == "openai"]
+    routes = []
+    for route in config.routes:
+        if not route.enabled or not matches(route.name, level.route_names):
+            continue
+        operations = []
+        for operation in ("text", "vision", "video", "tools", "decision", *MEDIA_PATHS):
+            engines = media_views if operation in MEDIA_PATHS else chat_views
+            required = {operation}
+            if operation in {"vision", "video", "tools"}:
+                required.add("text")
+            decision = decide(
+                config,
+                engines,
+                principal,
+                {"model": route.name},
+                required_capabilities=required,
+                consider_capacity=False,
+                caller_key_present=True,
+            )
+            if decision["candidates"]:
+                operations.append(operation)
+        routes.append(
+            {
+                "name": route.name,
+                "purpose": route.purpose,
+                "ready": bool(operations),
+                "operations": operations,
+            }
+        )
     return {
         "id": level.id,
         "name": level.name,
         "description": level.description,
-        "routes": [
-            {
-                "name": route.name,
-                "purpose": route.purpose,
-                "ready": bool(
-                    decide(
-                        config,
-                        views,
-                        principal,
-                        {"model": route.name},
-                        consider_capacity=False,
-                        caller_key_present=True,
-                    )["candidates"]
-                ),
-            }
-            for route in config.routes
-            if route.enabled and matches(route.name, level.route_names)
-        ],
-        "model_patterns": [] if any(private_routes(config, principal)) else level.model_patterns,
+        "access_type": level.access_type,
+        "price_percent": level.price_percent,
+        "routes": routes,
+        "model_patterns": []
+        if any(private_routes(config, principal))
+        else level.model_patterns,
         "allow_cloud": level.allow_cloud,
         "allow_direct_models": level.allow_direct_models,
         "token_budget": level.token_budget.model_dump() if level.token_budget else None,
@@ -209,9 +230,9 @@ def observed_devices(
             "reported_name": caller["reported_name"],
             "last_seen": caller["last_seen"],
             "last_path": caller["last_path"],
-            "via": "device"
-            if caller["identity_basis"] == "registered_device"
-            else "key",
+            "via": {"registered_device": "device", "portal_session": "portal"}.get(
+                caller["identity_basis"], "key"
+            ),
             # A revoked key keeps the name it was observed under.
             "credential_name": names.get(caller.get("key_id"))
             or caller["name"].removeprefix(prefix),
@@ -436,10 +457,11 @@ def admin_router(store: Store, identity, discovery, proxy, portal=None) -> APIRo
     return router
 
 
-def portal_router(store: Store, identity, portal, discovery, proxy) -> APIRouter:
+def portal_router(store: Store, identity, portal, discovery, proxy, identify_caller) -> APIRouter:
     router = APIRouter(dependencies=[Depends(private_response)])
 
     portal_payments(router, portal, proxy.billing)
+    add_portal_clients(router, store, portal, proxy, identify_caller, public_url)
 
     @router.get("/status")
     async def status(request: Request):
@@ -519,7 +541,7 @@ def portal_router(store: Store, identity, portal, discovery, proxy) -> APIRouter
                 )
             },
             "level": (
-                level_view(config, discovery.views(), account, level) if level else None
+                level_view(config, discovery.views(), account, level, store) if level else None
             ),
             "usage": proxy.limits.snapshot(account["id"], level, now)
             if level
