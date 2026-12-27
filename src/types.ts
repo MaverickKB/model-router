@@ -413,6 +413,7 @@ export interface AccountUsage {
   resets_at: number;
 }
 export interface AccountSummary {
+  authenticator_enabled?: boolean;
   id: string;
   username: string;
   name: string;

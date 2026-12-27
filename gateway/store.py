@@ -26,6 +26,7 @@ from .schema import Configuration
 from .security.credentials import CredentialCipher, digest, verify
 
 ACTIVATION_SECONDS = 72 * 3600
+RECOVERY_PREFIX = "mrf_"
 MAX_ACCOUNT_KEYS = 20
 MAX_ACCOUNT_DEVICES = 10
 KEY_TOUCH_SECONDS = 60
@@ -133,6 +134,9 @@ class Store:
               id TEXT PRIMARY KEY, account_id TEXT NOT NULL, name TEXT NOT NULL,
               lookup TEXT NOT NULL UNIQUE, verifier TEXT NOT NULL, created REAL NOT NULL, last_used REAL);
             CREATE INDEX IF NOT EXISTS account_keys_account ON account_keys(account_id);
+            CREATE TABLE IF NOT EXISTS account_authenticators (
+              account_id TEXT PRIMARY KEY, secret TEXT NOT NULL,
+              recovery_digest TEXT NOT NULL, last_step INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS portal_sessions (
               digest TEXT PRIMARY KEY, account_id TEXT NOT NULL, expires REAL NOT NULL, created REAL NOT NULL);
             CREATE INDEX IF NOT EXISTS portal_sessions_account ON portal_sessions(account_id);
@@ -1003,6 +1007,7 @@ class Store:
                 for table in (
                     "account_credentials",
                     "account_activations",
+                    "account_authenticators",
                     "account_keys",
                     "portal_sessions",
                     "registered_devices",
@@ -1017,11 +1022,22 @@ class Store:
 
     # Activation links and passwords.
 
-    def issue_activation(self, account_id: str, purpose: str) -> tuple[str, float]:
+    def issue_activation(
+        self, account_id: str, purpose: str, *, recover_factor: bool = False
+    ) -> tuple[str, float]:
         if purpose not in ACTIVATION_PURPOSES:
             raise ValueError("Unknown activation purpose")
-        token = "mra_" + secrets.token_urlsafe(32)
-        expires = time.time() + ACTIVATION_SECONDS
+        # The full token, including its purpose prefix, is bound to the
+        # account by its stored digest. Only operator recovery issues mrf_.
+        if recover_factor and purpose != "reset":
+            raise ValueError("Recovery requires an active account")
+        prefix = "mra_"
+        if recover_factor:
+            prefix = RECOVERY_PREFIX
+        elif purpose == "reset":
+            prefix = "mrr_"
+        token = prefix + secrets.token_urlsafe(32)
+        expires = time.time() + (900 if recover_factor else ACTIVATION_SECONDS)
         with self.lock:
             self._require_account(account_id)
             with self.db:
@@ -1053,6 +1069,10 @@ class Store:
                 account_id = self._usable_activation(token)
                 if account_id is None:
                     return None
+                if token.startswith(RECOVERY_PREFIX):
+                    self.db.execute(
+                        "DELETE FROM account_authenticators WHERE account_id=?", (account_id,)
+                    )
                 now = time.time()
                 self.db.execute(
                     "INSERT OR REPLACE INTO account_credentials VALUES (?, ?, ?)",
@@ -1089,6 +1109,13 @@ class Store:
             self.db.execute(
                 "DELETE FROM account_activations WHERE account_id=?", (account_id,)
             )
+
+    def authenticator_enabled(self, account_id: str) -> bool:
+        with self.lock:
+            row = self.db.execute(
+                "SELECT 1 FROM account_authenticators WHERE account_id=?", (account_id,)
+            ).fetchone()
+            return row is not None
 
     def account_verifier(self, account_id: str) -> str | None:
         with self.lock:

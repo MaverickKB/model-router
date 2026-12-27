@@ -23,6 +23,14 @@ from .security.limits import RateLimit
 from .store import Store
 
 
+def forwarded_request(request: Request) -> bool:
+    # Forwarding headers can remove implicit local trust, never grant it.
+    for name in ("forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-real-ip"):
+        if name in request.headers:
+            return True
+    return False
+
+
 def origin_allowed(request: Request) -> bool:
     origin = urlsplit(request.headers.get("Origin", ""))
     # The browser may reach the same service through its canonical URL or an
@@ -83,13 +91,19 @@ class Identity:
             source = ipaddress.ip_address(request.client.host)
         except (ValueError, AttributeError):
             return False
-        return not source.is_global
+        return not source.is_global and not forwarded_request(request)
 
     async def operator(self, request: Request) -> bool:
         if self.store.setup_required and self.setup_source_allowed(request):
             return True
         policy = self.store.config().security
-        if not policy.operator_auth_enabled:
+        # A portal browser needs independent administrator credentials, even
+        # when it connects through an otherwise trusted local address.
+        if (
+            not policy.operator_auth_enabled
+            and not request.cookies.get("router_portal")
+            and not forwarded_request(request)
+        ):
             try:
                 source = ipaddress.ip_address(request.client.host)
                 allowed_hosts = {

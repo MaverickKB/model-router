@@ -731,3 +731,131 @@ async def test_no_response_or_row_contains_secret_material(tmp_path):
         if "$argon2id$" in line:
             assert line.startswith("INSERT INTO ")
             assert line.split('"')[1] in verifier_tables, line[:60]
+
+
+def authenticator_code(secret, offset=0):
+    import base64
+    import time
+    from cryptography.hazmat.primitives.hashes import SHA1
+    from cryptography.hazmat.primitives.twofactor.totp import TOTP
+
+    generator = TOTP(base64.b32decode(secret), 6, SHA1(), 30)
+    return generator.generate(int(time.time()) + offset * 30).decode()
+
+
+FACTOR = "/api/v1/portal/authenticator"
+
+
+async def enroll(http):
+    setup = await http.post(FACTOR + "/setup")
+    assert setup.headers["cache-control"] == "no-store"
+    secret = setup.json()["secret"]
+    code = authenticator_code(secret, -1)
+    enabled = await http.post(
+        FACTOR + "/enable", json={"current": PASSWORD, "code": code}
+    )
+    assert enabled.status_code == 200
+    assert enabled.headers["cache-control"] == "no-store"
+    return secret, code, enabled.json()["recovery"]
+
+
+async def test_authenticator_is_account_scoped_and_cannot_be_replayed(tmp_path):
+    harness = await build(tmp_path)
+    async with harness.activated() as (account, browser), harness.signed_in() as other:
+        secret, code, recovery = await enroll(browser)
+        assert (await other.get(ME)).status_code == 401
+        assert (await browser.get("/api/v1/state")).status_code == 401
+        assert (await browser.get("/api/v1/accounts")).status_code == 401
+        me = await browser.get(ME)
+        assert me.json()["authenticator_enabled"]
+        assert secret not in me.text and recovery not in me.text
+        row = harness.store.db.execute("SELECT * FROM account_authenticators").fetchone()
+        assert secret not in str(row) and recovery not in str(row)
+        login = {"username": "alice", "password": PASSWORD}
+        assert (await other.post(LOGIN, json=login)).status_code == 428
+        assert (await other.post(LOGIN, json={**login, "code": code})).status_code == 401
+        assert (await other.get(ME)).status_code == 401
+        current = {**login, "code": authenticator_code(secret)}
+        replies = await asyncio.gather(other.post(LOGIN, json=current), other.post(LOGIN, json=current))
+        assert sorted(r.status_code for r in replies) == [200, 401]
+        assert (await other.get(ME)).status_code == 200
+        recovered = await browser.post(LOGIN, json={**login, "code": recovery})
+        assert recovered.json()["recovered"]
+        assert (await other.get(ME)).status_code == 401
+        assert not (await browser.get(ME)).json()["authenticator_enabled"]
+        assert (await other.post(LOGIN, json={**login, "code": recovery})).status_code == 401
+
+
+async def test_reset_link_preserves_authenticator_and_deletion_clears_it(tmp_path):
+    harness = await build(tmp_path)
+    async with harness.activated() as (account, browser):
+        secret, _, _ = await enroll(browser)
+        token, _ = harness.store.issue_activation(account["id"], "reset")
+        payload = {"token": token, "password": NEW_PASSWORD}
+        async with harness.browser() as other:
+            for code, status in [("", 428), ("invalid", 401), (authenticator_code(secret), 200)]:
+                reply = await other.post(ACTIVATE, json={**payload, "code": code})
+                assert reply.status_code == status
+            assert (await other.get(ME)).json()["authenticator_enabled"]
+        harness.store.delete_account(account["id"])
+        assert not harness.store.authenticator_enabled(account["id"])
+
+
+async def test_factor_setup_requires_same_session_and_password(tmp_path):
+    harness = await build(tmp_path)
+    async with harness.activated() as (account, browser), harness.signed_in() as other:
+        setup = (await browser.post(FACTOR + "/setup")).json()
+        code = authenticator_code(setup["secret"], -1)
+        data = {"current": PASSWORD, "code": code}
+        assert (await other.post(FACTOR + "/enable", json=data)).status_code == 409
+        wrong = {**data, "current": "wrong"}
+        assert (await browser.post(FACTOR + "/enable", json=wrong)).status_code == 401
+        assert (await browser.post(FACTOR + "/enable", json=data)).status_code == 200
+        assert (await browser.post(FACTOR + "/disable", json=data)).status_code == 401
+        data["code"] = authenticator_code(setup["secret"])
+        assert (await browser.post(FACTOR + "/disable", json=data)).status_code == 200
+        assert not (await browser.get(ME)).json()["authenticator_enabled"]
+
+
+async def test_invitation_only_and_operator_recovery(tmp_path, monkeypatch):
+    import secrets
+    import time
+
+    operator_key = secrets.token_urlsafe(32)
+    monkeypatch.setenv("MODEL_ROUTER_ADMIN_TOKEN", operator_key)
+    harness = await build(tmp_path)
+    create = {"username": "someone", "level_id": harness.level.id}
+    async with harness.browser() as proxy:
+        proxy.headers["X-Forwarded-For"] = "192.0.2.81"
+        assert (await proxy.post("/api/v1/accounts", json=create)).status_code == 401
+    async with harness.browser("192.0.2.81") as visitor:
+        assert (await visitor.post("/api/v1/accounts", json=create)).status_code == 401
+        assert (await visitor.post(ACTIVATE, json={"token": "unknown", "password": PASSWORD})).status_code == 400
+    async with harness.activated() as (account, browser), harness.operator() as admin:
+        await enroll(browser)
+        assert (await browser.post("/api/v1/accounts", json=create)).status_code == 401
+        assert harness.store.account_by_username("someone") is None
+        path = "/api/v1/accounts/" + account["id"]
+        wrong = {"operator_key": "incorrect"}
+        assert (await browser.post(path + "/recover", json=wrong)).status_code == 401
+        assert (await admin.post(path + "/recover", json=wrong)).status_code == 401
+        assert (await browser.get(ME)).status_code == 200
+        assert (await browser.get(ME)).headers["cache-control"] == "no-store"
+        reset_reply = await admin.post(path + "/activation")
+        assert reset_reply.headers["cache-control"] == "no-store"
+        ordinary = reset_reply.json()
+        assert ordinary["token"].startswith("mrr_")
+        assert (await browser.get(ME)).status_code == 401
+        payload = {"token": ordinary["token"], "password": NEW_PASSWORD}
+        assert (await browser.post(ACTIVATE, json=payload)).status_code == 428
+        link = await admin.post(path + "/recover", json={"operator_key": operator_key})
+        assert link.status_code == 200
+        assert 0 < link.json()["expires"] - time.time() <= 900
+        assert harness.store.authenticator_enabled(account["id"])
+        assert (await browser.post(ACTIVATE, json=payload)).status_code == 400
+        payload["token"] = link.json()["token"]
+        result = await browser.post(ACTIVATE, json=payload)
+        assert result.json() == {"ok": True, "recovered": True}
+        assert not harness.store.authenticator_enabled(account["id"])
+        assert (await browser.post(ACTIVATE, json=payload)).status_code == 400
+        assert (await browser.get("/api/v1/state")).status_code == 401

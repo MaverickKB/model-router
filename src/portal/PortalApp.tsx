@@ -37,11 +37,15 @@ export function PortalApp() {
         key={error}
         token={token}
         error={error}
-        onSignedIn={async () => {
+        onSignedIn={async (recovered) => {
           setError("");
-          setTab("Overview");
+          setTab(recovered ? "Account" : "Overview");
           await reload();
           setToken("");
+          if (recovered)
+            setError(
+              "Account recovered. Set up a new authenticator to turn two-step verification back on.",
+            );
         }}
       />
     );

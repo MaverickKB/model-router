@@ -44,7 +44,7 @@ export function CreateAccountDialog({
       />
     );
   return (
-    <Dialog title="Add account" onClose={close}>
+    <Dialog title="Invite user" onClose={close}>
       <form
         onSubmit={async (event) => {
           event.preventDefault();
@@ -69,8 +69,8 @@ export function CreateAccountDialog({
         }}
       >
         <p className="hint">
-          The person receives a one-time activation link, sets their own
-          password in the portal and then creates their own API keys.
+          Copy the invitation link and share it privately. The recipient
+          chooses a password and creates their own API keys.
         </p>
         <Field
           label="Username"
@@ -106,7 +106,7 @@ export function CreateAccountDialog({
             Cancel
           </button>
           <button className="primary" disabled={busy || !levelId}>
-            {busy ? "Creating…" : "Create account"}
+            {busy ? "Creating…" : "Create invitation"}
           </button>
         </footer>
       </form>

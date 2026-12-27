@@ -35,6 +35,8 @@ export function AccountDetail({
   const [levelId, setLevelId] = useState(initial.level_id);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [recovering, setRecovering] = useState(false);
+  const [operatorKey, setOperatorKey] = useState("");
   const [link, setLink] = useState<ActivationLink | null>(null);
   const [confirming, setConfirming] = useState(false);
   const account = detail?.account ?? initial;
@@ -91,6 +93,87 @@ export function AccountDetail({
           {account.username} · {account.status} · Created{" "}
           {when(account.created)} · Last sign-in {when(account.last_login)}
         </p>
+        <section className="permission-group">
+          <h3>
+            <Link2 size={16} />
+            {pending ? "Activation link" : "Password reset"}
+          </h3>
+          <p className="hint">
+            {pending
+              ? account.activation_pending
+                ? `A link is outstanding until ${when(account.activation_expires)}. Issuing another replaces it.`
+                : "No usable link is outstanding. Issue one and hand it to the person."
+              : "Issuing a reset link signs this user out. They choose their own password. API keys and two-step verification stay in place."}
+          </p>
+          <button
+            type="button"
+            disabled={busy || suspended}
+            onClick={() => {
+              if (
+                account.activation_expires &&
+                account.activation_expires > Date.now() / 1000 &&
+                !window.confirm(
+                  `Replace the outstanding link for ${account.name}? The previous link will stop working.`,
+                )
+              )
+                return;
+              setRecovering(false);
+              setOperatorKey("");
+              void run(async () =>
+                setLink(await post<ActivationLink>(`${base}/activation`)),
+              );
+            }}
+          >
+            {pending ? "Issue activation link" : "Issue password-reset link"}
+          </button>
+          {account.authenticator_enabled && !suspended && !pending && (
+            <details
+              className="factor"
+              onToggle={(e) => {
+                if (!e.currentTarget.open) setOperatorKey("");
+              }}
+            >
+              <summary>Lost authenticator and recovery code</summary>
+              <p>
+                Verify the person’s identity first. This replaces any
+                outstanding link and signs them out. Redeeming it resets their
+                password and removes two-step verification. Existing API keys
+                keep working.
+              </p>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const key = operatorKey;
+                  setOperatorKey("");
+                  void run(async () => {
+                    const result = await post<ActivationLink>(
+                      base + "/recover",
+                      { operator_key: key },
+                    );
+                    setRecovering(true);
+                    setLink(result);
+                  });
+                }}
+              >
+                <Field label="Confirm operator key">
+                  <input
+                    type="password"
+                    autoComplete="off"
+                    required
+                    value={operatorKey}
+                    onChange={(e) => setOperatorKey(e.target.value)}
+                  />
+                </Field>
+                <button className="danger" disabled={busy}>
+                  Issue 15-minute recovery link
+                </button>
+              </form>
+            </details>
+          )}
+          {suspended && (
+            <p className="hint">Enable the account before issuing a link.</p>
+          )}
+        </section>
         <form
           aria-label="Account details"
           onSubmit={(event) => {
@@ -155,40 +238,6 @@ export function AccountDetail({
             }}
           />
         </div>
-        <section className="permission-group">
-          <h3>
-            <Link2 size={16} />
-            {pending ? "Activation link" : "Password reset"}
-          </h3>
-          <p className="hint">
-            {pending
-              ? account.activation_pending
-                ? `A link is outstanding until ${when(account.activation_expires)}. Issuing another replaces it.`
-                : "No usable link is outstanding. Issue one and hand it to the person."
-              : "A reset link lets the person choose a new password and signs out their other portal sessions. API keys are untouched."}
-          </p>
-          <button
-            type="button"
-            disabled={busy || suspended}
-            onClick={() => {
-              if (
-                account.activation_pending &&
-                !window.confirm(
-                  `Replace the outstanding link for ${account.name}? The previous link will stop working.`,
-                )
-              )
-                return;
-              void run(async () =>
-                setLink(await post<ActivationLink>(`${base}/activation`)),
-              );
-            }}
-          >
-            {pending ? "Issue activation link" : "Issue password-reset link"}
-          </button>
-          {suspended && (
-            <p className="hint">Enable the account before issuing a link.</p>
-          )}
-        </section>
         <section className="permission-group">
           <h3>Usage</h3>
           <UsageMeter usage={account.usage} />
@@ -386,7 +435,7 @@ export function AccountDetail({
       {link && (
         <ActivationDialog
           link={link}
-          purpose={pending ? "activate" : "reset"}
+          purpose={pending ? "activate" : recovering ? "recover" : "reset"}
           accountName={account.name}
           accountsEnabled={config.accounts.enabled}
           onClose={() => setLink(null)}

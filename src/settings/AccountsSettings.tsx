@@ -107,6 +107,12 @@ export function AccountsSettings({
   return (
     <section aria-labelledby="accounts-heading" className="accounts-settings">
       <SavedAccounts config={config} baseUrl={baseUrl} accounts={accounts} />
+      <AccountsTable
+        config={config}
+        accounts={accounts}
+        reload={reload}
+        error={accountsError}
+      />
       {changed && (
         <p className="hint" role="status">
           Changes below are not active until saved.
@@ -219,12 +225,6 @@ export function AccountsSettings({
         </footer>
       </form>
       <LevelsList config={config} inUse={inUse} onEdit={setLevel} />
-      <AccountsTable
-        config={config}
-        accounts={accounts}
-        reload={reload}
-        error={accountsError}
-      />
       <DevicesTable config={config} accounts={accounts} reload={reload} />
       {level && (
         <LevelEditor

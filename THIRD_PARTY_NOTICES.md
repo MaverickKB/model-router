@@ -5,3 +5,5 @@ The surface material in `src/styles.css` adapts the `pair-paper` treatment from 
 Reference source: https://github.com/NVIDIA/Personal-AI-Router
 
 The application layout follows the project's published engine and job workflows. Model Router is independently developed for this deployment and is not an NVIDIA product.
+
+The portal renders authenticator setup codes locally with qrcode.react (ISC), which includes Project Nayuki's QR Code generator (MIT). See [qrcode.react](LICENSES/qrcode.react.txt) and [QR Code generator](LICENSES/qrcodegen-MIT.txt).

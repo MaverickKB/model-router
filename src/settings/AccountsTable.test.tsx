@@ -37,9 +37,9 @@ describe("Accounts table", () => {
       <AccountsTable config={config} accounts={[]} reload={reload} error="" />,
     );
     expect(screen.getByText("No accounts yet.")).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "Add account" }));
+    await user.click(screen.getByRole("button", { name: "Invite user" }));
     await user.type(screen.getByLabelText(/^Username/), "Dana");
-    await user.click(screen.getByRole("button", { name: "Create account" }));
+    await user.click(screen.getByRole("button", { name: "Create invitation" }));
     const dialog = await screen.findByRole("dialog", {
       name: "Activation link",
     });
@@ -61,7 +61,7 @@ describe("Accounts table", () => {
     ).toBeVisible();
     expect(
       within(dialog).getByText(
-        "Accounts are disabled — this link works once accounts are enabled.",
+        "Enable user accounts before using this link.",
       ),
     ).toBeVisible();
     expect(

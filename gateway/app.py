@@ -1062,7 +1062,14 @@ def create_app(state_dir: str | None = None, background=True, transport=None, sp
     @app.get("/")
     async def index():
         if (assets / "index.html").exists():
-            return FileResponse(assets / "index.html")
+            return FileResponse(
+                assets / "index.html",
+                headers={
+                    "Cache-Control": "no-store",
+                    "Content-Security-Policy": "frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+                    "Referrer-Policy": "no-referrer",
+                },
+            )
         return JSONResponse(
             {"detail": "Build the interface with npm run build"}, status_code=503
         )

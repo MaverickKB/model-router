@@ -24,6 +24,13 @@ export function AccountsTable({
   reload: () => Promise<void>;
   error: string;
 }) {
+  const [search, setSearch] = useState("");
+  const query = search.toLowerCase().trim();
+  const matches = accounts.filter(
+    (account) =>
+      account.username.toLowerCase().includes(query) ||
+      account.name.toLowerCase().includes(query),
+  );
   const [creating, setCreating] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selected = accounts.find((a) => a.id === selectedId);
@@ -33,10 +40,11 @@ export function AccountsTable({
     <section aria-labelledby="accounts-list-heading">
       <div className="section-row">
         <div>
-          <h3 id="accounts-list-heading">Accounts</h3>
+          <h3 id="accounts-list-heading">User administration</h3>
           <p className="hint">
-            Each account signs in at the portal, creates its own keys and
-            receives exactly its level's access. Open a row to manage it.
+            Invitation only. Choose a level for each person and share the
+            one-time link privately. Open a user to reset their password, revoke
+            keys or suspend access.
           </p>
         </div>
         <button
@@ -45,7 +53,7 @@ export function AccountsTable({
           onClick={() => setCreating(true)}
         >
           <Plus size={15} />
-          Add account
+          Invite user
         </button>
       </div>
       {error && (
@@ -53,9 +61,23 @@ export function AccountsTable({
           {error}
         </p>
       )}
+      {accounts.length > 0 && (
+        <label className="field">
+          <span>Find a user</span>
+          <input
+            type="search"
+            value={search}
+            placeholder="Name or username"
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </label>
+      )}
+      {accounts.length > 0 && matches.length === 0 && (
+        <p>No users match this search.</p>
+      )}
       {accounts.length ? (
         <div className="account-rows">
-          {accounts.map((account) => (
+          {matches.map((account) => (
             <button
               type="button"
               key={account.id}
@@ -72,8 +94,17 @@ export function AccountsTable({
                   {plural(account.device_count, "device")}
                 </small>
               </span>
+              <span className="user-security">
+                {account.status === "active" &&
+                  (account.authenticator_enabled
+                    ? "Two-step on"
+                    : "Password only")}
+                {account.status === "pending" &&
+                  !account.activation_pending &&
+                  "Needs invitation"}
+              </span>
               {account.activation_pending && (
-                <span className="badge badge-pending">Activation pending</span>
+                <span className="badge badge-pending">Invited</span>
               )}
               {account.status === "suspended" && (
                 <span className="badge">Suspended</span>

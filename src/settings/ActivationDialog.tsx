@@ -13,7 +13,7 @@ export function ActivationDialog({
   onClose,
 }: {
   link: ActivationLink;
-  purpose: "activate" | "reset";
+  purpose: "activate" | "reset" | "recover";
   accountName: string;
   accountsEnabled: boolean;
   onClose: () => void;
@@ -37,18 +37,29 @@ export function ActivationDialog({
   }
   return (
     <Dialog
-      title={purpose === "activate" ? "Activation link" : "Password-reset link"}
+      title={
+        purpose === "activate"
+          ? "Activation link"
+          : purpose === "recover"
+            ? "Account recovery link"
+            : "Password-reset link"
+      }
       onClose={onClose}
     >
       <div className="dialog-body">
         <p>
-          Hand this link to {accountName}. Opening it in the portal
+          Share this link privately with {accountName}. Completing the form
           {purpose === "activate"
             ? " sets their password and activates the account."
-            : " lets them choose a new password; other portal sessions are signed out."}
+            : purpose === "recover"
+              ? " replaces their password and removes the lost authenticator. They should set up a new one immediately."
+              : " sets a new password and keeps two-step verification in place."}
         </p>
         <div className="key-result">
-          <p>Shown once. Expires in 72 hours.</p>
+          <p>
+            Shown once. Expires in{" "}
+            {purpose === "recover" ? "15 minutes" : "72 hours"}.
+          </p>
           <code ref={code}>{link.url}</code>
           <button type="button" onClick={() => void copy()}>
             {copied ? <Check size={14} /> : <Copy size={14} />}{" "}
@@ -57,13 +68,13 @@ export function ActivationDialog({
         </div>
         {copyFailed && (
           <p className="error" role="alert">
-            Copy is unavailable here — select the link and copy it manually
+            Copy is unavailable here. Select the link and copy it manually
             before pressing Done.
           </p>
         )}
         {!accountsEnabled && (
           <p className="hint" role="status">
-            Accounts are disabled — this link works once accounts are enabled.
+            Enable user accounts before using this link.
           </p>
         )}
       </div>

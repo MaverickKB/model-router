@@ -107,6 +107,45 @@ it("shows the not-enabled state without a sign-in form and never requests operat
   ).toBe(true);
 });
 
+it("offers sign-in only and verifies the second step before opening the account", async () => {
+  const user = userEvent.setup();
+  let signedIn = false;
+  const login = vi.fn((body: unknown) => {
+    if (!(body as { code?: string }).code) return { status: 428 };
+    signedIn = true;
+    return { body: { ok: true } };
+  });
+  const calls = stubFetch({
+    "GET /api/v1/portal/status": () => ({
+      body: { ...enabled, signed_in: signedIn },
+    }),
+    "POST /api/v1/portal/login": login,
+    "GET /api/v1/portal/me": () => ({ body: fixtureMe() }),
+  });
+  render(<PortalApp />);
+  expect(await screen.findByText(/Invitation only/)).toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: /register|sign up|create account/i }),
+  ).toBeNull();
+  await user.type(screen.getByLabelText("Username"), "alice");
+  await user.type(screen.getByLabelText("Password"), "sample password");
+  await user.click(screen.getByRole("button", { name: "Sign in" }));
+  const code = await screen.findByLabelText("Authenticator code");
+  expect(calls).not.toContain("GET /api/v1/portal/me");
+  await user.type(code, "029154");
+  await user.click(screen.getByRole("button", { name: "Verify code" }));
+  expect(
+    await screen.findByRole("heading", { name: "Alice" }),
+  ).toBeInTheDocument();
+  expect(login).toHaveBeenLastCalledWith({
+    username: "alice",
+    password: "sample password",
+    remember: true,
+    code: "029154",
+  });
+  expect(calls.every((call) => call.includes("/api/v1/portal/"))).toBe(true);
+});
+
 it("activation form appears from the hash token, submits it and clears the hash", async () => {
   history.replaceState(null, "", "/portal/activate#token=mra_secret");
   let signedIn = false;

@@ -190,53 +190,78 @@ export function App() {
     window.addEventListener("popstate", navigate);
     return () => window.removeEventListener("popstate", navigate);
   }, [tab]);
+  const [portalEnabled, setPortalEnabled] = useState(false);
+  useEffect(() => {
+    if (!locked) return;
+    const controller = new AbortController();
+    api<{ enabled: boolean }>("/api/v1/portal/status", {
+      signal: controller.signal,
+    })
+      .then((result) => setPortalEnabled(result.enabled))
+      .catch(() => setPortalEnabled(false));
+    return () => controller.abort();
+  }, [locked]);
   if (locked)
     return (
       <div className="unlock">
         <Network size={34} />
         <h1>Model Router</h1>
-        <p>Unlock your routing workspace.</p>
-        <form
-          className="paper"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            setUnlocking(true);
-            try {
-              await post("/api/v1/login", { token });
-              setToken("");
-              setError("");
-              await reload();
-            } catch (e) {
-              setError(String(e instanceof Error ? e.message : e));
-            } finally {
-              setUnlocking(false);
-            }
-          }}
+        {portalEnabled && (
+          <div className="user-entry paper">
+            <h2>Your account</h2>
+            <p>Manage personal API keys, check usage and view your limits.</p>
+            <a href="/portal">
+              Sign in to your account <ArrowUpRight size={16} />
+            </a>
+          </div>
+        )}
+        <details
+          className="admin-entry"
+          key={String(portalEnabled)}
+          open={!portalEnabled}
         >
-          <label className="field">
-            <span>Operator key</span>
-            <input
-              type="password"
-              value={token}
-              onChange={(e) => setToken(e.target.value)}
-              autoFocus
-              autoComplete="current-password"
-              required
-            />
-          </label>
-          {error && (
-            <p className="error" role="alert">
-              {error}
-            </p>
-          )}
-          <button className="primary" disabled={unlocking}>
-            <KeyRound size={16} />
-            {unlocking ? "Unlocking…" : "Unlock router"}
-          </button>
-          <small>
-            Your operator key is stored privately on the router host.
-          </small>
-        </form>
+          <summary>Administrator access</summary>
+          <form
+            className="paper"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setUnlocking(true);
+              try {
+                await post("/api/v1/login", { token });
+                setToken("");
+                setError("");
+                await reload();
+              } catch (e) {
+                setError(String(e instanceof Error ? e.message : e));
+              } finally {
+                setUnlocking(false);
+              }
+            }}
+          >
+            <label className="field">
+              <span>Operator key</span>
+              <input
+                type="password"
+                value={token}
+                onChange={(e) => setToken(e.target.value)}
+                autoComplete="current-password"
+                required
+              />
+            </label>
+            {error && (
+              <p className="error" role="alert">
+                {error}
+              </p>
+            )}
+            <button className="primary" disabled={unlocking}>
+              <KeyRound size={16} />
+              {unlocking ? "Unlocking…" : "Unlock router"}
+            </button>
+            <small>
+              Your operator key is stored privately on the router host.
+            </small>
+          </form>
+        </details>
       </div>
     );
   if (!state)

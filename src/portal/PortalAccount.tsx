@@ -1,3 +1,4 @@
+import { Authenticator } from "./Authenticator";
 import { LogOut } from "lucide-react";
 import { useState } from "react";
 import { api, ApiError, post } from "../api";
@@ -60,6 +61,7 @@ export function PortalAccount({
         <dt>Last sign-in</dt>
         <dd>{dateLabel(me.account.last_login)}</dd>
       </dl>
+      <Authenticator enabled={!!me.authenticator_enabled} onChange={onChange} />
       <form
         className="permission-group portal-password"
         onSubmit={(e) => {

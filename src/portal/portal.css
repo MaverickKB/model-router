@@ -218,3 +218,64 @@
     padding-inline: 4px;
   }
 }
+.unlock > p {
+  width: min(90vw, 360px);
+  text-align: center;
+  line-height: 1.5;
+  color: #cacaca;
+}
+.unlock .transport-note {
+  color: #edbf79;
+  margin-top: -14px;
+  font-size: 12px;
+}
+.unlock form > small {
+  font-size: 12px;
+  color: #aaa;
+}
+.admin-entry,
+.user-entry {
+  width: min(90vw, 360px);
+  margin-top: 20px;
+}
+.user-entry {
+  padding: 24px;
+}
+.user-entry p,
+.factor p {
+  font-size: 14px;
+  line-height: 1.5;
+  margin: 10px 0 16px;
+}
+.user-entry a,
+.settings-summary a[href="/portal"] {
+  color: var(--green);
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  font-weight: 600;
+}
+.admin-entry summary,
+.factor summary {
+  cursor: pointer;
+  padding: 12px 0;
+  font-size: 14px;
+}
+.factor .primary {
+  margin-top: 12px;
+}
+.user-security {
+  color: #c4c9cc;
+  font-size: 12px;
+}
+.accounts-settings .account-row {
+  flex-wrap: wrap;
+}
+.accounts-settings .account-row .usage-meter {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.account-detail > .factor,
+.account-detail .factor {
+  max-width: 540px;
+}

@@ -8,12 +8,14 @@ import re
 import time
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
 from pydantic import Field, field_validator
 
 from ..routing import decide, matches
 from ..schema import AccountLevel, Configuration, Record
 from ..store import Store
+from ..security.credentials import verify
 from .devices import PEER_RULE, canonical_address, peer_bound, shadowing
 from .limits import AccountLimits
 from .principal import derive_principal, level_for
@@ -42,13 +44,25 @@ class UpdateAccount(Record):
     status: Literal["active", "suspended"] | None = None
 
 
-class Login(Record):
+class Verification(Record):
+    code: str = Field(default="", max_length=64)
+
+
+class RecoverAccess(Record):
+    operator_key: str = Field(min_length=1, max_length=4096)
+
+
+class FactorChange(Verification):
+    current: str
+
+
+class Login(Verification):
     username: str = Field(max_length=64)
     password: str
     remember: bool = True
 
 
-class Activate(Record):
+class Activate(Verification):
     token: str
     password: str
 
@@ -129,6 +143,7 @@ def account_summary(
             and account["status"] == "pending"
         ),
         "activation_expires": activation["expires"] if activation else None,
+        "authenticator_enabled": store.authenticator_enabled(account["id"]),
         "key_count": len(store.account_keys(account["id"])),
         "device_count": len(store.devices_for(account["id"])),
         "usage": limits.snapshot(account["id"], level, now) if level else None,
@@ -195,8 +210,12 @@ def observed_devices(
     ]
 
 
+async def private_response(response: Response) -> None:
+    response.headers["Cache-Control"] = "no-store"
+
+
 def admin_router(store: Store, identity, discovery, proxy, portal=None) -> APIRouter:
-    router = APIRouter()
+    router = APIRouter(dependencies=[Depends(private_response)])
 
     def summaries(accounts: list[dict]) -> list[dict]:
         config, now = store.config(), time.time()
@@ -306,6 +325,28 @@ def admin_router(store: Store, identity, discovery, proxy, portal=None) -> APIRo
             portal.drop_account(account_id)
         return activation_link(request, token, expires)
 
+    @router.post("/accounts/{account_id}/recover")
+    async def recover_access(account_id: str, body: RecoverAccess, request: Request):
+        await identity.require_operator(request, True)
+        identity.login_limit.take(request.client.host if request.client else "unknown")
+        verifier = identity.admin_verifier
+        if not verifier:
+            raise HTTPException(409, "Create an operator key in Settings > Access first.")
+        async with identity.verification_slots:
+            valid = await asyncio.to_thread(verify, verifier, body.operator_key)
+        if not valid or verifier != identity.admin_verifier:
+            raise HTTPException(401, "Operator key is incorrect")
+        async with portal.changes:
+            account = existing(account_id)
+            if account["status"] != "active" or not store.authenticator_enabled(account_id):
+                raise HTTPException(409, "Recovery requires an active account with an authenticator.")
+            token, expires = store.issue_activation(account_id, "reset", recover_factor=True)
+            portal.drop_account(account_id)
+        return JSONResponse(
+            activation_link(request, token, expires),
+            headers={"Cache-Control": "no-store"},
+        )
+
     @router.delete("/accounts/{account_id}")
     async def delete_account(account_id: str, request: Request):
         await identity.require_operator(request, True)
@@ -360,7 +401,7 @@ def admin_router(store: Store, identity, discovery, proxy, portal=None) -> APIRo
 
 
 def portal_router(store: Store, identity, portal, discovery, proxy) -> APIRouter:
-    router = APIRouter()
+    router = APIRouter(dependencies=[Depends(private_response)])
 
     @router.get("/status")
     async def status(request: Request):
@@ -387,6 +428,19 @@ def portal_router(store: Store, identity, portal, discovery, proxy) -> APIRouter
     @router.post("/login")
     async def login(body: Login, request: Request):
         return await portal.login(request, body)
+
+    @router.post("/authenticator/setup")
+    async def setup(request: Request):
+        result = await portal.start_authenticator(request)
+        return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+    @router.post("/authenticator/enable")
+    async def enable(body: FactorChange, request: Request):
+        return await portal.change_authenticator(request, body, enable=True)
+
+    @router.post("/authenticator/disable")
+    async def disable(body: FactorChange, request: Request):
+        return await portal.change_authenticator(request, body, enable=False)
 
     @router.post("/logout")
     async def logout(request: Request):
@@ -435,6 +489,7 @@ def portal_router(store: Store, identity, portal, discovery, proxy) -> APIRouter
             "keys": keys,
             "devices": {"observed": observed, "registered": registered},
             "source_address": request.client.host if request.client else "",
+            "authenticator_enabled": store.authenticator_enabled(account["id"]),
             "base_url": public_url(request) + "/v1",
         }
 

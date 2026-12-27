@@ -45,7 +45,7 @@ describe("Activation dialog", () => {
     renderDialog();
     fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Copy is unavailable here — select the link and copy it manually before pressing Done.",
+      "Copy is unavailable here. Select the link and copy it manually before pressing Done.",
     );
     expect(screen.getByRole("button", { name: "Copy link" })).toBeVisible();
     expect(
