@@ -645,14 +645,12 @@ it("discards stale chat on an account change and offers only available packages"
   expect(screen.getByLabelText("Message")).toHaveValue("");
   expect(screen.queryByText("private draft")).toBeNull();
   await user.click(screen.getByRole("button", { name: "Downloads" }));
-  expect(await screen.findByRole("link", { name: /Windows/ })).toHaveAttribute(
-    "href",
-    "/api/v1/portal/downloads/desktop.zip",
-  );
+  expect(await screen.findByRole("button", { name: /Windows/ })).toBeEnabled();
+  expect(screen.getByText(/one-time setup code/)).toBeVisible();
   expect(
     screen.getByRole("button", { name: "Download config.yaml" }),
   ).toBeEnabled();
-  expect(screen.queryByRole("link", { name: /macOS/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /macOS/ })).toBeNull();
 });
 
 it("offers only assigned tasks and keeps remote image links opt-in", async () => {

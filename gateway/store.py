@@ -152,6 +152,10 @@ class Store:
             CREATE TABLE IF NOT EXISTS portal_sessions (
               digest TEXT PRIMARY KEY, account_id TEXT NOT NULL, expires REAL NOT NULL, created REAL NOT NULL);
             CREATE INDEX IF NOT EXISTS portal_sessions_account ON portal_sessions(account_id);
+            CREATE TABLE IF NOT EXISTS desktop_setups (
+              digest TEXT PRIMARY KEY, session TEXT NOT NULL, account_id TEXT NOT NULL,
+              platform TEXT NOT NULL, route TEXT NOT NULL, expires REAL NOT NULL,
+              UNIQUE(account_id, platform));
             CREATE TABLE IF NOT EXISTS registered_devices (
               id TEXT PRIMARY KEY, account_id TEXT NOT NULL, address TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
               enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0,1)), created REAL NOT NULL, last_matched REAL);
@@ -1095,6 +1099,7 @@ class Store:
                     "account_authenticators",
                     "account_keys",
                     "portal_sessions",
+                    "desktop_setups",
                     "registered_devices",
                     "usage_windows",
                 ):
@@ -1230,10 +1235,54 @@ class Store:
 
     # Account keys use the client-key scheme: keyed lookup index, argon2 verifier.
 
-    def create_account_key(self, account_id: str, name: str) -> tuple[str, dict]:
+    def issue_desktop_setup(self, account_id, session, platform, route):
+        token = "setup_" + secrets.token_urlsafe(32)
+        now = time.time()
+        with self.lock, self.db:
+            row = self.db.execute(
+                "SELECT expires FROM portal_sessions WHERE digest=? AND account_id=? AND expires>?",
+                (session, account_id, now),
+            ).fetchone()
+            if not row:
+                raise ValueError("Sign in again to download the app")
+            expires = min(row[0], now + 1800)
+            self.db.execute("DELETE FROM desktop_setups WHERE expires<=?", (now,))
+            self.db.execute(
+                "INSERT OR REPLACE INTO desktop_setups VALUES (?, ?, ?, ?, ?, ?)",
+                (token_digest(token), session, account_id, platform, route, expires),
+            )
+        return token, expires
+
+    def desktop_setup(self, token):
+        with self.lock:
+            now = time.time()
+            row = self.db.execute(
+                """SELECT d.account_id, d.platform, d.route
+                   FROM desktop_setups d JOIN portal_sessions s ON s.digest=d.session
+                   JOIN accounts a ON a.id=d.account_id
+                   WHERE d.digest=? AND s.account_id=d.account_id AND a.status='active'
+                   AND s.expires>? AND d.expires>?""",
+                (token_digest(token), now, now),
+            ).fetchone()
+            return tuple(row) if row and self._config.accounts.enabled else None
+
+    def create_account_key(
+        self, account_id: str, name: str, *, setup_token=None
+    ) -> tuple[str, dict]:
         key = "mru_" + secrets.token_urlsafe(32)
         verifier = digest(key)
-        with self.lock:
+        with self.lock, self.db:
+            if setup_token is not None:
+                now = time.time()
+                consumed = self.db.execute(
+                    """DELETE FROM desktop_setups WHERE digest=? AND account_id=?
+                       AND expires>? AND session IN (
+                           SELECT digest FROM portal_sessions WHERE account_id=? AND expires>?
+                       ) AND account_id IN (SELECT id FROM accounts WHERE status='active')""",
+                    (token_digest(setup_token), account_id, now, account_id, now),
+                )
+                if consumed.rowcount != 1 or not self._config.accounts.enabled:
+                    raise LookupError("Setup unavailable")
             self._require_account(account_id)
             names = [
                 row[0]
@@ -1253,18 +1302,17 @@ class Store:
                 "created": time.time(),
                 "last_used": None,
             }
-            with self.db:
-                self.db.execute(
-                    "INSERT INTO account_keys VALUES (?, ?, ?, ?, ?, ?, NULL)",
-                    (
-                        record["id"],
-                        account_id,
-                        name,
-                        self.cipher.lookup(key),
-                        verifier,
-                        record["created"],
-                    ),
-                )
+            self.db.execute(
+                "INSERT INTO account_keys VALUES (?, ?, ?, ?, ?, ?, NULL)",
+                (
+                    record["id"],
+                    account_id,
+                    name,
+                    self.cipher.lookup(key),
+                    verifier,
+                    record["created"],
+                ),
+            )
         return key, record
 
     def account_key(self, key: str) -> dict | None:

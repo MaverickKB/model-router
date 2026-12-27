@@ -12,10 +12,19 @@ class BodyLimit:
         if (
             scope["type"] != "http"
             or scope.get("method") not in {"POST", "PUT", "PATCH"}
-            or not (path.startswith("/api/") or path.endswith("/register"))
+            or not (
+                path.startswith("/api/")
+                or path.endswith(("/register", "/account/enroll"))
+            )
         ):
             return await self.app(scope, receive, send)
-        small = ("/login", "/operator/key", "/portal/activate", "/portal/password")
+        small = (
+            "/account/enroll",
+            "/login",
+            "/operator/key",
+            "/portal/activate",
+            "/portal/password",
+        )
         limit = 8192 if path.endswith(small) else 2 * 1024 * 1024
         parts, length = [], 0
         while True:

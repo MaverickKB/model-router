@@ -37,30 +37,37 @@ export function PortalDownloads({
     return () => controller.abort();
   }, []);
 
-  async function downloadConfig() {
+  const [status, setStatus] = useState("");
+  async function download(file?: Package) {
+    setStatus("");
     setBusy(true);
     setError("");
     try {
-      const res = await fetch("/api/v1/portal/hermes", {
+      const res = await fetch(file?.url ?? "/api/v1/portal/hermes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ account_id: me.account.id, route }),
       });
       if (!res.ok)
         throw new Error(
-          (await res.json()).detail || "Unable to download your configuration.",
+          (await res.json()).detail ||
+            "Download failed. Check your connection and try again.",
         );
       const url = URL.createObjectURL(await res.blob());
       const link = document.createElement("a");
       link.href = url;
-      link.download = "config.yaml";
+      link.download = file ? file.url.split("/").pop()! : "config.yaml";
       link.click();
+      if (file)
+        setStatus(
+          "Download started. Stay signed in until the desktop app connects.",
+        );
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (err) {
       setError(
         err instanceof Error
           ? err.message
-          : "Unable to download your configuration.",
+          : "Download failed. Check your connection and try again.",
       );
     } finally {
       setBusy(false);
@@ -88,10 +95,10 @@ export function PortalDownloads({
           </p>
         )}
         <label className="field">
-          <span>Route for chat and Hermes</span>
+          <span>Route for desktop and Hermes</span>
           <select
             value={route}
-            disabled={!routes.length}
+            disabled={busy || !routes.length}
             onChange={(e) => setSelected(e.target.value)}
           >
             {!ready && <option value={route}>No route selected</option>}
@@ -104,12 +111,12 @@ export function PortalDownloads({
         </label>
         {!routes.length && (
           <p className="hint">
-            Your account needs an available chat route to set up Hermes.
+            Your account needs an available chat route to set up a new device.
           </p>
         )}
         <p className="hint">
-          Create a separate API key for this device. Save it when it appears.
-          Downloads never contain your key.
+          Desktop setup creates a separate key. You can revoke it here if you
+          lose the device.
         </p>
         <button onClick={onKeys}>
           <KeyRound size={16} />
@@ -120,9 +127,14 @@ export function PortalDownloads({
         <div className="permission-group">
           <h2>Desktop app</h2>
           <p className="hint">
-            Extract the full archive. Open Router Desktop, enter your HTTPS
-            base URL and personal key, then choose a route. For private HTTP,
-            use the server’s private IP address and review the warning first.
+            Keep your download private. Its one-time setup code expires in 30
+            minutes, when you sign out, or when you download another copy for
+            the same platform.
+          </p>
+          <p>
+            Extract the whole archive and open Router Desktop. If prompted,
+            choose <code>router-setup.json</code> from the same folder. Check
+            the server address and select <strong>Connect</strong>.
           </p>
           <p className="hint">
             Preview builds. The Mac app is signed locally and Windows has no
@@ -132,12 +144,18 @@ export function PortalDownloads({
           </p>
           <div className="download-links">
             {packages.map((file) => (
-              <a href={file.url} key={file.url} download>
+              <button
+                key={file.url}
+                disabled={busy || !ready}
+                onClick={() => download(file)}
+              >
                 <MonitorDown size={18} />
                 {file.label} · {(file.size / 1048576).toFixed(1)} MB
-              </a>
+              </button>
             ))}
           </div>
+          {busy && <p role="status">Preparing your download…</p>}
+          {status && <p role="status">{status}</p>}
         </div>
       )}
       <div className="permission-group">
@@ -149,7 +167,8 @@ export function PortalDownloads({
             model section.
           </li>
           <li>
-            In <code>~/.hermes/.env</code>, add{" "}
+            Create a key in <strong>Manage API keys</strong>. In{" "}
+            <code>~/.hermes/.env</code>, add{" "}
             <code>MODEL_ROUTER_API_KEY=your-key</code> and replace{" "}
             <code>your-key</code> with this device’s key.
           </li>
@@ -161,7 +180,7 @@ export function PortalDownloads({
         <button
           className="primary"
           disabled={busy || !ready}
-          onClick={downloadConfig}
+          onClick={() => download()}
         >
           <Download size={16} />
           Download config.yaml

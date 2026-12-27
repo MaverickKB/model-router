@@ -1,6 +1,10 @@
 """Exercise the public inference path, stored service totals and client downloads."""
 
+import asyncio
+import io
+import json
 import time
+import zipfile
 
 import pytest
 from test_account_limits import build, complete
@@ -165,21 +169,101 @@ async def test_task_load_skill_capacity_and_input_requirements(tmp_path):
     )
 
 
-async def test_desktop_packages_require_session_and_known_filename(tmp_path):
+async def test_desktop_packages_require_session_and_known_filename(
+    tmp_path, monkeypatch
+):
     setup = await portal_build(tmp_path)
     path = "/api/v1/portal/downloads"
-    async with setup.browser() as guest, setup.activated() as (_, browser):
+    enroll = "/v1/account/enroll"
+    async with (
+        setup.browser(origin=None) as guest,
+        setup.activated() as (account, browser),
+    ):
         assert (await guest.get(path)).status_code == 401
         assert (await browser.get(path)).json()["files"] == []
-        directory = setup.app.state.store.directory / "downloads"
+        directory = setup.store.directory / "downloads"
         directory.mkdir()
-        (directory / "router-desktop-windows-x64.zip").write_bytes(b"example")
+        name = "router-desktop-windows-x64.zip"
+        folder = "Router Desktop-win32-x64/"
+        with zipfile.ZipFile(directory / name, "w") as archive:
+            archive.writestr(folder + "app.exe", b"example")
         (directory / "other.zip").write_bytes(b"hidden")
         files = (await browser.get(path)).json()["files"]
         assert len(files) == 1
-        assert (await guest.get(files[0]["url"])).status_code == 401
-        assert (await browser.get(files[0]["url"])).content == b"example"
-        assert (await browser.get(path + "/other.zip")).status_code == 404
+        url = files[0]["url"]
+        body = {"account_id": account["id"], "route": "private"}
+        assert (await guest.get(url)).status_code == 401
+        assert (await guest.post(url, json=body)).status_code in (401, 403)
+        assert (await browser.get(url)).status_code == 405
+        assert (await browser.post(path + "/other.zip", json=body)).status_code == 404
+        wrong = dict(body, account_id="other")
+        assert (await browser.post(url, json=wrong)).status_code == 409
+        unknown = dict(body, route="missing")
+        assert (await browser.post(url, json=unknown)).status_code == 409
+        monkeypatch.setenv("MODEL_ROUTER_PUBLIC_URL", "https://router.example.org")
+
+        async def download():
+            response = await browser.post(url, json=body)
+            assert response.status_code == 200, response.text[:150]
+            assert "no-store" in response.headers["cache-control"]
+            with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+                assert archive.read(folder + "app.exe") == b"example"
+                data = json.loads(archive.read(folder + "router-setup.json"))
+            assert data["route"] == "private"
+            assert data["base_url"] == "https://router.example.org/v1"
+            assert time.time() < data["expires_at"] <= time.time() + 1800
+            assert "mru_" not in json.dumps(data)
+            assert data["setup_key"] not in setup.dump()
+            return {"setup_key": data["setup_key"]}
+
+        first = await download()
+        second = await download()
+        assert (await guest.post(enroll, json=first)).status_code == 410
+        assert (await browser.post(enroll, json=second)).status_code == 403
+        results = await asyncio.gather(
+            guest.post(enroll, json=second), guest.post(enroll, json=second)
+        )
+        assert sorted(r.status_code for r in results) == [200, 410]
+        success = next(r for r in results if r.status_code == 200)
+        assert success.json()["account_id"] == account["id"]
+        async with setup.caller(success.json()["key"]) as client:
+            assert (await client.get("/v1/account/client")).status_code == 200
+        third = await download()
+        await browser.post("/api/v1/portal/logout")
+        assert (await guest.post(enroll, json=third)).status_code == 410
+        with zipfile.ZipFile(directory / name) as archive:
+            assert archive.namelist() == [folder + "app.exe"]
+
+
+async def test_desktop_setup_expires_and_never_trusts_a_supplied_host(
+    tmp_path, monkeypatch
+):
+    setup = await portal_build(tmp_path)
+    path = "/api/v1/portal/downloads/router-desktop-mac-arm64.zip"
+    directory = setup.store.directory / "downloads"
+    directory.mkdir()
+    with zipfile.ZipFile(directory / path.split("/")[-1], "w") as archive:
+        archive.writestr("Example.app/test", b"example")
+    monkeypatch.delenv("MODEL_ROUTER_PUBLIC_URL", raising=False)
+    async with (
+        setup.activated() as (account, browser),
+        setup.browser(origin=None) as app,
+    ):
+        body = {"account_id": account["id"], "route": "private"}
+        response = await browser.post(path, json=body)
+        assert response.status_code == 409
+        monkeypatch.setenv("MODEL_ROUTER_PUBLIC_URL", "https://router.example.org")
+        response = await browser.post(path, json=body)
+        assert response.status_code == 200
+        with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+            token = json.loads(archive.read("router-setup.json"))["setup_key"]
+        with setup.store.db:
+            setup.store.db.execute("UPDATE desktop_setups SET expires=0")
+        expired = await app.post("/v1/account/enroll", json={"setup_key": token})
+        assert expired.status_code == 410
+        assert (
+            await app.post("/v1/account/enroll", content=b"x" * 8193)
+        ).status_code == 413
 
 
 async def test_desktop_auth_excludes_shared_service_and_unverified_keys(tmp_path):

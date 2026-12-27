@@ -13,3 +13,7 @@ Long recovery keeps one request record with a bounded attempt trace and a total 
 Verify backend replacement, metadata changes, temporary failure, cancellation and prevention of output replay. Delivery requires real generation through the router `auto` route from a client, plus matching request history. A healthy model catalog alone does not establish delivery.
 
 Live source cards identify each in-flight request from its own caller and status. Keep historical observations and permission names separate. Verify the visible Routes map against the authenticated live feed with a different recent caller on the same host, concurrent sessions, waiting work and a subsequent completion. Confirm that the finished identity disappears on refresh. Request details and aggregate counts alone do not establish this.
+
+## Publication boundary
+
+Keep client harness source, packaging, local seeds, engine code, binaries and per-user setup material in a separate local project. The public router owns generic account enrollment, access policy and delivery of operator-installed packages. Before pushing, inspect the full outgoing commit range for client source and runtime artifacts, including deleted files.

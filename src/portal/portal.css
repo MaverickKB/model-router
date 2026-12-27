@@ -374,7 +374,7 @@
   flex-wrap: wrap;
   gap: 12px;
 }
-.download-links a {
+.download-links button {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -384,7 +384,7 @@
   padding: 10px;
   text-decoration: none;
 }
-.download-links a:hover {
+.download-links button:hover {
   background: #ffffff0c;
 }
 @media (max-width: 700px) {

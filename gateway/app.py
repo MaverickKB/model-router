@@ -21,7 +21,7 @@ from starlette.requests import ClientDisconnect
 
 from . import callers
 from .accounts.api import admin_router, portal_router
-from .accounts.desktop import desktop_router
+from .accounts.desktop import desktop_router, enrollment_router
 from .accounts.devices import warnings as device_warnings
 from .accounts.portal import PortalIdentity
 from .accounts.principal import derive_principal, level_for
@@ -1121,6 +1121,7 @@ def create_app(state_dir: str | None = None, background=True, transport=None, sp
         portal_router(store, identity, portal, discovery, proxy, identify_caller), prefix="/portal"
     )
     management.include_router(desktop_router(portal), prefix="/portal")
+    app.include_router(enrollment_router(store, identity), prefix="/v1")
     app.include_router(management, prefix="/api/v1")
     app.include_router(management, prefix="/api", include_in_schema=False)
 
