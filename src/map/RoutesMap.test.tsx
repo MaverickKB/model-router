@@ -206,8 +206,8 @@ it("attributes an active request once to each hop and never to a permission poli
     `[data-edge-id="${route.id}-${engine.id}-primary"]`,
   )!;
   expect(container.querySelectorAll(".map-edge.active")).toHaveLength(2);
-  expect(within(sourceEdge as HTMLElement).getByText("1 active")).toBeVisible();
-  expect(within(engineEdge as HTMLElement).getByText("1 active")).toBeVisible();
+  expect(within(sourceEdge as HTMLElement).getByText("1 running")).toBeVisible();
+  expect(within(engineEdge as HTMLElement).getByText("1 running")).toBeVisible();
   expect(
     container.querySelector(`[data-edge-id="${policy.id}-${route.id}"]`),
   ).toBeNull();
@@ -632,22 +632,207 @@ it("renders an Accounts group for account callers without looking them up as cli
   expect(props.save).not.toHaveBeenCalled();
 });
 
-it("shows reported host and agent names with source age and secondary address on Routes", () => {
+it("shows the host and last seen time without stale agents on idle cards", () => {
   const caller = observation("named-host", {
-    source_address: "100.114.203.45",
-    source_hostname: "Kenneth’s MacBook Pro",
-    reported_name: "cairn-probe",
+    source_address: "198.51.100.45",
+    source_hostname: "Alex’s laptop",
+    reported_name: "writer-probe",
     last_seen: Date.now() / 1000 - 3 * 86400,
   });
   const { props } = fixture([caller]);
   render(<RoutesMap {...props} />);
   const card = screen.getByRole("button", {
-    name: "Select source Kenneth’s MacBook Pro · cairn-probe",
+    name: "Select source Alex’s laptop",
   });
   expect(card.querySelector("strong")).toHaveTextContent(
-    "Kenneth’s MacBook Pro · cairn-probe",
+    "Alex’s laptop",
   );
-  expect(card).toHaveTextContent("100.114.203.45");
+  expect(card).toHaveTextContent("Idle");
+  expect(card).not.toHaveTextContent("writer-probe");
+  expect(card).toHaveTextContent("198.51.100.45");
   expect(card).toHaveTextContent("Last seen 3 days ago");
   expect(props.save).not.toHaveBeenCalled();
+});
+
+it("shows only live sessions on the host card and clears each on the next poll", async () => {
+  const host = {
+    source_hostname: "workstation",
+    source_key: "device:one",
+    reported_name: "Hermes",
+  };
+  const stale = observation("old", {
+    ...host,
+    workload: { profile: "mail-sorter", job_name: "Old digest" },
+  });
+  const idle = observation("other", {
+    ...host,
+    source_key: "device:two",
+    last_seen: stale.last_seen + 10,
+  });
+  const { props, route, engine } = fixture([idle, stale]);
+  const desktop = observation("live", {
+    ...host,
+    workload: {
+      profile: "writer",
+      platform: "desktop",
+      session_id: "one_12345678",
+    },
+  });
+  const first = runningJob(desktop, route.name, engine.id);
+  const second = {
+    ...first,
+    id: "second",
+    status: "waiting",
+    caller: {
+      ...desktop,
+      workload: { ...desktop.workload, session_id: "two_12345678" },
+    },
+  };
+  const { rerender } = render(
+    <RoutesMap {...props} jobs={[first, first, second]} />,
+  );
+  const column = screen.getByLabelText("Observed sources");
+  const cards = column.querySelectorAll(".map-node");
+  expect(cards).toHaveLength(2);
+  expect(cards[0]).toHaveTextContent("Hermes · writer");
+  expect(cards[0]).toHaveTextContent("one_12345678");
+  expect(cards[0]).toHaveTextContent("two_12345678");
+  expect(cards[0]).toHaveTextContent("Running");
+  expect(cards[0]).toHaveTextContent("Waiting");
+  expect(cards[0].querySelectorAll(".map-request")).toHaveLength(2);
+  expect(cards[1]).toHaveTextContent("Idle");
+  expect(cards[1]).not.toHaveTextContent("writer");
+  expect(column).not.toHaveTextContent("Old digest");
+  await userEvent.setup().click(
+    within(cards[0] as HTMLElement).getByRole("button", {
+      name: /two_12345678/,
+    }),
+  );
+  expect(props.inspectJob).toHaveBeenCalledWith(second);
+
+  const finished = { ...first, status: "completed" };
+  rerender(<RoutesMap {...props} jobs={[finished, first, second]} />);
+  expect(column).not.toHaveTextContent("one_12345678");
+  expect(column).toHaveTextContent("two_12345678");
+  rerender(
+    <RoutesMap
+      {...props}
+      jobs={[finished, { ...second, status: "cancelled" }]}
+    />,
+  );
+  expect(column).not.toHaveTextContent("Hermes");
+  expect(within(column).getAllByText("Idle")).toHaveLength(2);
+});
+
+it("uses the live job or observed service even before a source enters history", () => {
+  const { props, route, engine } = fixture();
+  props.config.clients = [
+    { ...newClient(), name: "Voice policy", source_networks: ["127.0.0.1/32"] },
+  ];
+  const service = observation("loopback", {
+    source_address: "127.0.0.1",
+    workload: { service: "example.service" },
+  });
+  const cron = observation("timer", {
+    reported_name: "Hermes",
+    workload: { profile: "sorter", job_name: "Inbox review", platform: "cron" },
+  });
+  props.jobs = [
+    runningJob(service, route.name, engine.id),
+    {
+      ...runningJob(cron, route.name, engine.id),
+      id: "cron",
+      status: "recovering",
+    },
+  ];
+  render(<RoutesMap {...props} />);
+  const column = screen.getByLabelText("Observed sources");
+  expect(column).toHaveTextContent("example.service");
+  expect(column).not.toHaveTextContent("Voice policy");
+  expect(column).toHaveTextContent("Inbox review · sorter");
+  expect(column).toHaveTextContent("Recovering");
+});
+
+it("never borrows an idle profile for an anonymous request", () => {
+  const named = observation("named", { reported_name: "Unrelated agent" });
+  const { props, route, engine } = fixture([named]);
+  const job = runningJob(observation("anonymous"), route.name, engine.id);
+  render(<RoutesMap {...props} jobs={[{ ...job, status: "routing" }]} />);
+  const column = screen.getByLabelText("Observed sources");
+  expect(column).toHaveTextContent("Routing");
+  expect(column).toHaveTextContent("Unknown agent");
+  expect(column).not.toHaveTextContent("Unrelated agent");
+});
+
+it("keeps long identifiers compact unless two active sessions share a suffix", () => {
+  const first = observation("one", {
+    workload: {
+      profile: "agent",
+      session_id: "local-11111111111111111111-12345678",
+    },
+  });
+  const second = observation("two", {
+    workload: {
+      profile: "agent",
+      session_id: "local-22222222222222222222-12345678",
+    },
+  });
+  const { props, route, engine } = fixture([first, second]);
+  const job = runningJob(first, route.name, engine.id);
+  const other = { ...runningJob(second, route.name, engine.id), id: "two" };
+  const { rerender } = render(<RoutesMap {...props} jobs={[job]} />);
+  const column = screen.getByLabelText("Observed sources");
+  expect(column).toHaveTextContent("…12345678");
+  expect(column).not.toHaveTextContent("local-1111");
+  rerender(<RoutesMap {...props} jobs={[job, other]} />);
+  expect(column).toHaveTextContent("local-1111");
+  expect(column).toHaveTextContent("local-2222");
+});
+
+it("counts overlapping calls from one session as requests and times each from the router clock", () => {
+  const caller = observation("shared", {
+    workload: { profile: "writer", session_id: "same-session" },
+  });
+  const { props, route, engine } = fixture([caller]);
+  const job = runningJob(caller, route.name, engine.id);
+  const other = { ...job, id: "other", ts: job.ts + 15 };
+  render(<RoutesMap {...props} serverTime={job.ts + 23} jobs={[job, other]} />);
+  const column = screen.getByLabelText("Observed sources");
+  expect(column).toHaveTextContent("2 requests");
+  expect(column).not.toHaveTextContent("2 sessions");
+  expect(within(column).getAllByText("same-session")).toHaveLength(2);
+  expect(within(column).getByText("23s")).toBeVisible();
+  expect(within(column).getByText("8s")).toBeVisible();
+});
+
+it("separates each live status from inspectable orphaned history", async () => {
+  const caller = observation("agent");
+  const { props, route, engine } = fixture([caller]);
+  const first = runningJob(caller, route.name, engine.id);
+  const orphan = { ...first, id: "former-owner", status: "orphaned" };
+  props.jobs = [
+    first,
+    { ...first, id: "second", status: "waiting" },
+    { ...first, id: "third", status: "recovering" },
+    { ...first, id: "fourth", status: "routing", engine_id: undefined },
+    orphan,
+    { ...orphan, status: "running" },
+  ];
+  const { container } = render(<RoutesMap {...props} />);
+  expect(screen.getByLabelText("Router requests")).toHaveTextContent(
+    "1 running · 1 waiting · 1 recovering · 1 routing",
+  );
+  const engineEdge = container.querySelector(
+    `[data-edge-id="${route.id}-${engine.id}-primary"]`,
+  )!;
+  expect(engineEdge).toHaveTextContent("1 running");
+  expect(engineEdge).toHaveTextContent("1 waiting");
+  expect(engineEdge).toHaveTextContent("1 recovering");
+  expect(engineEdge).not.toHaveTextContent("routing");
+  expect(container.querySelectorAll(".map-request")).toHaveLength(4);
+  const user = userEvent.setup();
+  await user.click(screen.getByText("1 orphaned in history"));
+  const history = screen.getByLabelText("Orphaned requests");
+  await user.click(within(history).getByRole("button", { name: /former-o/ }));
+  expect(props.inspectJob).toHaveBeenCalledWith(orphan);
 });

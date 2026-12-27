@@ -43,7 +43,7 @@ function summary(): UsageSummary {
     charge: charge("USD", 0.5),
     models: [
       {
-        model: "DeepSeek-V4.1-Flash-1017",
+        model: "example-chat-2",
         day: totals(1500),
         week: totals(2500),
         month: totals(3500),
@@ -73,8 +73,8 @@ function summary(): UsageSummary {
 function account(): AccountSummary {
   return {
     id: "a1",
-    username: "ken",
-    name: "Ken",
+    username: "alex",
+    name: "Alex",
     level_id: "l1",
     status: "active",
     created: 1790000000,
@@ -106,8 +106,8 @@ describe("UsageView", () => {
     expect(screen.getAllByText("Today").length).toBeGreaterThan(0);
     expect(screen.getAllByText("1.5k").length).toBeGreaterThan(0);
     expect(screen.getByText("Lab laptop")).toBeVisible();
-    expect(screen.getByText("DeepSeek-V4.1-Flash-1017")).toBeVisible();
-    expect(screen.getByText("Ken")).toBeVisible();
+    expect(screen.getByText("example-chat-2")).toBeVisible();
+    expect(screen.getByText("Alex")).toBeVisible();
     expect(screen.getByText("4,000 / 100,000")).toBeVisible();
     expect(screen.getAllByText(/USD 0.5000/).length).toBeGreaterThan(0);
   });

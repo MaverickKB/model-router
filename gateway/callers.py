@@ -7,6 +7,7 @@ from fastapi import Request
 
 from .caller_records import caller_id, client_profile
 from .caller_sources import UNNAMED_CALLER
+from .local_caller import local_caller
 from .schema import Client
 from .store import Store
 
@@ -31,6 +32,35 @@ _IDENTITY_HEADERS = {
     "x-stainless-os": "stainless_os",
     "x-stainless-arch": "stainless_arch",
 }
+
+
+_WORKLOAD_HEADERS = {
+    "x-router-profile": "profile",
+    "x-router-platform": "platform",
+    "x-router-session": "session_id",
+    "x-router-conversation": "conversation_id",
+    "x-router-job-id": "job_id",
+    "x-router-job-name": "job_name",
+    "x-router-pid": "pid",
+}
+
+
+def reported_workload(request: Request) -> dict[str, str]:
+    """Accept only explicit, unambiguous labels. Ignore cookies and SDK session tokens."""
+    workload = {}
+    for header, field in _WORKLOAD_HEADERS.items():
+        values = request.headers.getlist(header)
+        if len(values) != 1:
+            continue
+        value = values[0].strip()
+        if not value or len(value) > 180 or not value.isprintable():
+            continue
+        if field == "pid" and not (
+            value.isascii() and value.isdecimal() and len(value) <= 10
+        ):
+            continue
+        workload[field] = value
+    return workload
 
 
 def identity_hints(request: Request) -> dict[str, str]:
@@ -116,6 +146,18 @@ async def observe(store: Store, request: Request, policy: Client | None) -> dict
         "last_method": getattr(request, "method", "WEBSOCKET"),
         "last_path": request.url.path,
     }
+    if basis != "operator_test":
+        workload = reported_workload(request)
+        if (
+            request.scope.get("method") == "POST"
+            or request.scope["type"] == "websocket"
+        ):
+            local = await asyncio.to_thread(
+                local_caller, request.scope.get("client"), request.scope.get("server")
+            )
+            workload.update(local)
+        if workload:
+            caller["workload"] = workload
     authentication_error = getattr(request.state, "authentication_error", None)
     if authentication_error:
         caller["authentication_error"] = {

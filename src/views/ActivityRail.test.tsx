@@ -222,14 +222,14 @@ it("reveals matched request rows for Errors and Active, preserving whole-source 
 
 it("shows a live in-flight count when an engine is serving", () => {
   render(<ActivityRail {...props([])} engines={[{ inflight: 1 }]} />);
-  expect(screen.getByText("1 in flight")).toBeVisible();
+  expect(screen.getByText("Engine slots in use · 1")).toBeVisible();
   expect(screen.queryByText("Live routing activity")).not.toBeInTheDocument();
 });
 
 it("keeps the static live label when nothing is in flight", () => {
   render(<ActivityRail {...props([])} engines={[]} />);
   expect(screen.getByText("Live routing activity")).toBeVisible();
-  expect(screen.queryByText("1 in flight")).not.toBeInTheDocument();
+  expect(screen.queryByText("Engine slots in use · 1")).not.toBeInTheDocument();
 });
 
 it.each([
@@ -320,4 +320,92 @@ it("preserves console-test identity as request context without substituting it f
   await userEvent.setup().click(toggle("127.0.0.1"));
   expect(screen.getByText("Operator test · Console test")).toBeVisible();
   expect(screen.getAllByText("127.0.0.1")).toHaveLength(1);
+});
+
+function hermesRequest(id: string, session: string, status = "running"): Job {
+  return {
+    ...completed,
+    id,
+    status,
+    caller: {
+      ...completed.caller!,
+      source_label: "Studio Mac",
+      identity_basis: "account_key",
+      account_id: "shared",
+      name: "Household",
+      reported_name: "Hermes",
+      workload: { profile: "writer", platform: "desktop", session_id: session },
+    },
+  };
+}
+
+it("shows live sessions under the machine, disambiguates equal suffixes and filters by exact identity", async () => {
+  const a = hermesRequest("a", "first_12345678");
+  const b = hermesRequest("b", "second_12345678", "completed");
+  const other = hermesRequest("remote", "first_12345678");
+  other.caller!.source_address = "192.0.2.10";
+  other.caller!.source_label = "Server";
+  const events = [a, b, other, { ...a, id: "next" }, { ...a, status: "completed" }];
+  const view = props(events);
+  const { container } = render(<ActivityRail {...view} />);
+  const source = within(group("Studio Mac"));
+  const first = source.getByRole("button", { name: /first_12345678/ });
+  expect(first).toHaveTextContent("Hermes · writer · desktop");
+  expect(first).toHaveTextContent("2 live");
+  expect(first).toHaveTextContent("2 calls");
+  expect(source.getByRole("button", { name: /second_12345678/ })).toBeVisible();
+  expect(source.queryByText("Household")).not.toBeInTheDocument();
+  const user = userEvent.setup();
+  await user.click(first);
+  expect(screen.getByText("2 matching requests")).toBeVisible();
+  expect(container.querySelector('[data-job-id="remote"]')).toBeNull();
+  expect(container.querySelector('[data-job-id="b"]')).toBeNull();
+  await user.click(container.querySelector('[data-job-id="a"]')!);
+  expect(view.onSelect).toHaveBeenCalledWith(a);
+  await user.click(screen.getByRole("button", { name: /Clear caller filter/ }));
+  expect(group("Server")).toBeVisible();
+});
+
+it("counts calls across scheduled runs and keeps unidentified calls separate", async () => {
+  const jobs = [];
+  for (const id of ["one", "two"]) {
+    const job = hermesRequest(id, "run_" + id, "completed");
+    Object.assign(job.caller!.workload!, {
+      platform: "cron",
+      job_id: "feed-001",
+      job_name: "Inbox sweep",
+      service: "scheduler.service",
+    });
+    jobs.push(job);
+  }
+  const unknown = { ...failed, caller: { ...failed.caller!, source_label: "Studio Mac" } };
+  render(<ActivityRail {...props([...jobs, unknown])} />);
+  const row = screen.getByRole("button", { name: /Inbox sweep/ });
+  expect(row).toHaveTextContent("2 calls");
+  expect(screen.getByRole("button", { name: /Unknown agent/ })).toBeVisible();
+  const user = userEvent.setup();
+  await user.click(row);
+  expect(screen.getByText("2 matching requests")).toBeVisible();
+  await user.type(screen.getByRole("textbox"), "run_two");
+  expect(screen.getByText("1 matching request")).toBeVisible();
+});
+
+it("keeps auxiliary conversation calls apart from exact sessions with the same ID", async () => {
+  const session = hermesRequest("main", "same_12345678");
+  const aux = hermesRequest("aux", "");
+  aux.caller!.workload!.conversation_id = "same_12345678";
+  const { container } = render(<ActivityRail {...props([session, aux])} />);
+  const user = userEvent.setup();
+  await user.type(screen.getByRole("textbox"), "same_12345678");
+  expect(screen.getByText("2 matching requests")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: /Filter by .*Conversation …12345678/ }));
+  expect(container.querySelector('[data-job-id="aux"]')).toBeVisible();
+  expect(container.querySelector('[data-job-id="main"]')).toBeNull();
+});
+
+it("distinguishes active requests from engine occupancy during recovery", () => {
+  const running = { ...completed, id: "serving", status: "running" };
+  const waiting = { ...completed, id: "retrying", status: "recovering" };
+  render(<ActivityRail {...props([running, waiting])} engines={[{ inflight: 1 }]} />);
+  expect(screen.getByText("1 running · 1 recovering · Engine slots in use · 1")).toBeVisible();
 });

@@ -12,3 +12,11 @@ state/
 *.db
 *.db-wal
 *.db-shm
+.env.*
+!.env.example
+*.bak
+*.bak-*
+dist.old.*/
+evidence-*/
+/discovery/
+deploy/*.local.json

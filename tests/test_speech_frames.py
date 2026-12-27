@@ -3,12 +3,14 @@ import asyncio
 import base64
 import json
 import time
-from uuid import uuid4
+
 import pytest
+from test_speech import WORDS, Provider, Socket, audio, connected, make_router
+from test_transport import serving
+from websockets.asyncio.client import connect
+from websockets.exceptions import InvalidStatus
+
 from gateway import speech
-from gateway.adapters import xai_tts
-from cairn_sentinel.presence_rex import RexRenderer
-from test_speech import Provider, Socket, WORDS, audio, connected, make_router
 
 
 def provider_frame(pcm):
@@ -134,33 +136,46 @@ async def test_actual_asgi_cancel_during_rechunk_releases_and_discards(tmp_path)
     await app.state.proxy.http.aclose()
 
 
-async def test_actual_rex_consumer_receives_identical_odd_provider_pcm(tmp_path):
+async def test_custom_speech_route_delivers_odd_provider_frames(tmp_path, monkeypatch):
+    monkeypatch.setenv("MODEL_ROUTER_SPEECH_ROUTE", "reading")
+    monkeypatch.setenv("MODEL_ROUTER_SPEECH_VOICE", "reader")
     pcm = b"".join((i % 65536).to_bytes(2, "little") for i in range(75576))
     provider = Provider([provider_frame(pcm[:98305]), provider_frame(pcm[98305:]),
                          {"type": "audio.done"}])
     app, engine, _, key, provider, _ = await make_router(
-        tmp_path, provider, speech_engine_id=str(uuid4()), id=str(uuid4()))
-    ws = Socket(app, key)
-    class Channel:
-        async def __aenter__(self):
-            assert (await ws.start())["type"] == "websocket.accept"
-            return self
-        async def __aexit__(self, *_):
-            await ws.close()
-        async def send(self, value):
-            await ws.send(json.loads(value))
-        async def recv(self):
-            frame = await ws.next()
-            assert len(json.dumps(frame).encode()) <= 65536
-            return json.dumps(frame)
-    def connect(_url, **options):
-        assert options["max_size"] == 65536 and options["max_queue"] == 4
-        return Channel()
-    renderer = RexRenderer(key, connect=connect)
-    chunks = [part async for part in renderer.render(WORDS)]
-    assert b"".join(chunks) == pcm
-    assert all(0 < len(part) <= 12288 and len(part) % 2 == 0 for part in chunks)
-    assert renderer.last_route["provider_voice"] == "rex"
+        tmp_path, provider, route_name="reading", voice="reader"
+    )
+    headers = {"Authorization": f"Bearer {key}"}
+    async with serving(app) as url:
+        base = url.replace("http://", "ws://") + "/v1/audio/speech?"
+        audio_options = "&language=en&codec=pcm&sample_rate=24000"
+        invalid = base + "model=reading&voice=narrator" + audio_options
+        with pytest.raises(InvalidStatus) as denied:
+            async with connect(invalid, additional_headers=headers, proxy=None):
+                pytest.fail("Unexpected voice alias accepted")
+        assert denied.value.response.status_code == 403
+        assert not provider.calls
+
+        valid = base + "model=reading&voice=reader" + audio_options
+        async with connect(
+            valid, additional_headers=headers, proxy=None, max_size=65536, max_queue=4
+        ) as ws:
+            bound = json.loads(await asyncio.wait_for(ws.recv(), 3))
+            assert bound["route"] == "reading"
+            assert bound["voice"] == "reader"
+            assert bound["provider_voice"] == "rex"
+            await ws.send(json.dumps({"type": "text.delta", "delta": WORDS}))
+            await ws.send(json.dumps({"type": "text.done"}))
+            chunks = []
+            async with asyncio.timeout(5):
+                while True:
+                    frame = json.loads(await ws.recv())
+                    if frame["type"] == "audio.done":
+                        break
+                    assert frame["type"] == "audio.delta"
+                    part = base64.b64decode(frame["delta"], validate=True)
+                    assert 0 < len(part) <= 12288 and len(part) % 2 == 0
+                    chunks.append(part)
+            assert b"".join(chunks) == pcm
     assert provider.closed == len(provider.calls) == 1
     assert app.state.discovery.observation(engine.id).inflight == 0
-    await app.state.proxy.http.aclose()

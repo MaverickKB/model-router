@@ -45,3 +45,72 @@ it("shows an estimated token count and the account limit that refused a job", ()
   ).toBeInTheDocument();
   expect(screen.queryByText(/tokens$/)).toBeNull();
 });
+
+it("shows the native job state and code without a routing decision", () => {
+  const native: Job = {
+    id: "native",
+    ts: 101,
+    protocol: "jevos_native",
+    native_job_state: "unknown",
+    status: "failed",
+    code: "native_job_uncertain",
+  };
+  render(<JobDialog job={native} onClose={vi.fn()} />);
+  expect(screen.getByText("unknown · native_job_uncertain")).toBeInTheDocument();
+});
+
+it("shows full reported caller identifiers separately from the observed socket owner", () => {
+  const event: Job = {
+    ...job,
+    caller: {
+      id: "observed",
+      policy_id: null,
+      name: "Shared account",
+      source_address: "192.0.2.30",
+      source_label: "Studio",
+      software: "OpenAI/Python",
+      reported_name: "Hermes",
+      identity_basis: "account_key",
+      last_seen: job.ts,
+      last_path: "/v1/chat/completions",
+      workload: {
+        profile: "writer",
+        platform: "cron",
+        job_name: "Daily digest",
+        job_id: "digest123",
+        session_id: "cron_digest123_20261217_120000",
+        conversation_id: "conversation_42",
+        pid: "44",
+        service: "agent-gateway.service",
+        process: "hermes",
+        observed_pid: "101",
+      },
+    },
+  };
+  render(<JobDialog job={event} onClose={vi.fn()} />);
+  const expected = {
+    "Reported session": "cron_digest123_20261217_120000",
+    "Reported job ID": "digest123",
+    "Reported conversation": "conversation_42",
+    "Reported PID": "44",
+    "Observed PID": "101",
+    "Observed service": "agent-gateway.service",
+  };
+  for (const [label, value] of Object.entries(expected)) {
+    expect(screen.getByText(label).nextElementSibling).toHaveTextContent(value);
+  }
+});
+
+it("explains an orphaned request without treating detection as completion", () => {
+  const orphan = {
+    ...job,
+    status: "orphaned",
+    previous_status: "running",
+    orphaned_at: job.ts + 172800,
+  };
+  render(<JobDialog job={orphan} onClose={vi.fn()} />);
+  expect(screen.getByText(/no live owner for request job-1 on/)).toHaveTextContent(
+    "Last known status was running. The final outcome is unknown.",
+  );
+  expect(screen.queryByText(/seconds/)).toBeNull();
+});

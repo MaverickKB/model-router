@@ -28,7 +28,17 @@ A fresh installation does not require an operator key. Trusted local/private sou
 3. Add caller permission policies only when you want named, keyed access. Each has permitted routes, engines, models, cloud access and an optional shared/agent/machine/person label. Labels do not change permissions. Connections are observed even before a policy exists, and a single key can be reused across callers.
 4. Point the client at this router's `/v1` endpoint and use its route name. The gateway chooses from fresh catalogs and records its decision.
 
+## Hot reload on POSIX
+
+Run a single serving process per state directory. Start with `.venv/bin/python -m gateway.serve --host 127.0.0.1 --port 8680` for loopback access. Choose the interface explicitly for LAN use. In **Settings → Updates**, click **Reload router** to load the installed code, or send SIGHUP to that process. A systemd service can use `ExecReload=/bin/kill -HUP $MAINPID`. Submit a reload only after validating the new installation. Keep the previous build available for rollback.
+
+While a reload is pending, the current process continues accepting requests until HTTP, WebSocket and native work have finished. Continuous traffic can delay the reload indefinitely. The same listening socket queues new connections during the brief process replacement. Clients with tight timeouts may need to reconnect. The operator endpoint `GET /api/v1/reload` reports availability, pending state and the running generation. The generation changes after replacement. Direct Uvicorn launches omit this control.
+
+The Routes map counts requests by router stage. Waiting can include time before upstream headers arrive. Running indicates an upstream response in progress. An engine may sample decoding separately. The console keeps the latest 20 orphaned requests within the history retention window visible for review. Ownership follows the entire response lifecycle, including recovery waits.
+
 ## Identify actual callers
+
+Open **Overview → Active** to identify live sessions and automation jobs under each source. [Caller identity and Hermes setup](docs/CALLER_IDENTITY.md) covers the request headers, local process evidence and search.
 
 The Callers page groups observed connections by direct source address, separately from permission policies. Expand a source to inspect its application and transport observations. A source can represent several processes or devices behind a proxy; it does not establish a person's identity. Observations retain their identity across source-port, authentication and recognized software-version changes. Their latest request supplies the displayed permission evidence. Existing duplicate observations are consolidated on upgrade, while historical request events retain their original evidence.
 
@@ -110,7 +120,7 @@ This enables loopback-listener inventory through psutil and scoped `_model-servi
 
 ## Protocol and operating scope
 
-Chat transport supports `/v1/chat/completions` and `/v1/completions`, including streaming, tool and image message payloads when the selected model declares those capabilities. Catalog adapters support OpenAI-compatible and native Ollama metadata. Observed speech, embedding, transcription and image-generation surfaces remain visible in Network, labelled as inventory when chat routing is unavailable. Transport for those operations is open work, not an advertised capability.
+Chat transport supports `/v1/chat/completions` and `/v1/completions`, including streaming, tool and image message payloads when the selected model declares those capabilities. Catalog adapters support OpenAI-compatible and native Ollama metadata. Observed speech, embedding, transcription and image-generation surfaces remain visible in Network, labelled as inventory when chat routing is unavailable. A dedicated [paid speech route](docs/ROUTE_OPTIONS.md) supports WebSocket delivery with explicit grants.
 
 The current service is one process. Requests have admission limits and explicit connection ownership; restarts interrupt in-flight work. Multi-process admission and high availability require further work. A catalog proves advertisement, not inference success. Per-user memory injection also remains open work.
 

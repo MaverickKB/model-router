@@ -14,6 +14,7 @@
 }
 .traffic-filter-buttons {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 .traffic-filter-buttons button {
@@ -72,6 +73,8 @@
 .traffic-status.completed {
   color: var(--green);
 }
+.traffic-status.orphaned,
+.traffic-status.interrupted,
 .traffic-status.failed,
 .traffic-status.cancelled,
 .traffic-status.denied {
@@ -202,4 +205,19 @@
 .debug-headers td {
   padding: 3px 6px;
   border-bottom: 1px solid var(--line);
+}
+
+.traffic-table td.traffic-caller {
+  min-width: 170px;
+  max-width: 280px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.traffic-caller .text-button {
+  white-space: normal;
+  text-align: left;
+  font-size: 11px;
+  min-height: 0;
+  padding: 0;
 }

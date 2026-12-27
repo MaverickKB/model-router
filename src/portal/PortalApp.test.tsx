@@ -169,7 +169,7 @@ it("overview lists allowed routes with ready dots, the usage meter and limits", 
     "aria-valuenow",
     "42100",
   );
-  expect(screen.getByText("1 of 2 running")).toBeInTheDocument();
+  expect(screen.getByText("1 of 2 slots in use")).toBeInTheDocument();
   expect(screen.getByText("http://router.test/v1")).toBeInTheDocument();
   expect(
     screen.getByRole("button", { name: "Create your first API key" }),

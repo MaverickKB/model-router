@@ -31,7 +31,7 @@ export function UsageMeter({ usage }: { usage: PortalUsage }) {
         <strong>
           {usage.max_concurrency === null
             ? "Unlimited concurrent requests"
-            : `${count(usage.active_requests)} of ${count(usage.max_concurrency)} running`}
+            : `${count(usage.active_requests)} of ${count(usage.max_concurrency)} slots in use`}
         </strong>
       </div>
     </div>

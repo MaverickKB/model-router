@@ -6,6 +6,8 @@ import time
 import httpx
 import pytest
 
+from fastapi import Request
+
 from gateway.app import create_app
 from gateway.network.report import write_json
 from gateway.routing import decide
@@ -465,3 +467,142 @@ async def test_recovery_deadline_error_has_no_success_terminator(tmp_path):
         # never carry the success terminator.
         assert "All permitted engines were unavailable" in response.text
         assert "[DONE]" not in response.text
+
+
+@pytest.mark.parametrize("failure", ["ReadTimeout", "IncompleteStream", "server_restarting"])
+async def test_recovery_during_prefill_keeps_one_request(tmp_path, failure):
+    calls = 0
+
+    class Prefill(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b": keep"
+            yield b"alive\r\n\r\n: keepalive\n\n: par"
+            if failure == "ReadTimeout":
+                raise httpx.ReadTimeout("interrupted during prefill")
+            if failure == "server_restarting":
+                yield b'tial\n\ndata: {"error": {"type": "server_'
+                yield b'error", "message": "server restarting: retry shortly"}}\n\ndata: [DONE]\n\n'
+
+    reply = (
+        b'data: {"choices":[{"delta":{"content":"success"}}]}\n\n'
+        b'data: {"choices":[],"usage":{"prompt_tokens":3501,"completion_tokens":1}}\n\n'
+        b"data: [DONE]\n\n"
+    )
+
+    async def upstream(request):
+        nonlocal calls
+        if request.url.path.endswith("/models"):
+            return httpx.Response(200, json={"data": [{"id": "current-model"}]})
+        if request.url.path.endswith("/chat/completions"):
+            calls += 1
+            headers = {"Content-Type": "text/event-stream"}
+            if calls == 1:
+                return httpx.Response(200, stream=Prefill(), headers=headers)
+            return httpx.Response(200, content=reply, headers=headers)
+        return httpx.Response(404)
+
+    app, engine, _, http = await router(tmp_path, upstream, managed=True)
+    async with app.router.lifespan_context(app), http:
+        response = await http.post("/v1/chat/completions", json={"model": "auto", "stream": True})
+        assert calls == 2
+        assert response.content.endswith(b"\n\n" + reply)
+        assert response.content.count(b"success") == response.content.count(b"[DONE]") == 1
+        assert b"error" not in response.content
+        event, = app.state.store.events()
+        assert event["id"] == response.headers["x-router-request"]
+        assert event["status"] == "completed" and event["http_status"] == 200
+        assert event["attempt_count"] == 2
+        assert event["attempts"][0]["error_type"] == failure
+        model, = app.state.store.model_usage_ranges()
+        assert model["all_time"]["requests"] == 1
+        assert model["all_time"]["total_tokens"] == 3502
+        assert app.state.discovery.observation(engine.id).inflight == 0
+
+
+@pytest.mark.parametrize("frame", [
+    b'data: {"choices":[{"delta":{"content":"answer"}}]}\n\n',
+    b'data: {"choices":[{"delta":{"reasoning_content":"reason"}}]}\n\n',
+    b'data: {"choices":[{"delta":{"tool_calls":[{"index":0}]}}]}\n\n',
+    b'data: {"choices":[{"delta":{"content":"unfinished',
+])
+async def test_recovery_eof_after_data_reports_interruption_without_replay(tmp_path, frame):
+    calls = 0
+
+    class Partial(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b": keepalive\n\n" + frame[:1]
+            yield frame[1:]
+
+    async def upstream(request):
+        nonlocal calls
+        if request.url.path.endswith("/models"):
+            return httpx.Response(200, json={"data": [{"id": "current-model"}]})
+        if request.url.path.endswith("/chat/completions"):
+            calls += 1
+            return httpx.Response(200, stream=Partial(), headers={"Content-Type": "text/event-stream"})
+        return httpx.Response(404)
+
+    app, engine, _, http = await router(tmp_path, upstream, managed=True)
+    async with app.router.lifespan_context(app), http:
+        response = await http.post("/v1/chat/completions", json={"model": "auto", "stream": True})
+        assert calls == 1
+        if frame.endswith(b"\n\n"):
+            assert response.content.count(frame) == 1
+        else:
+            assert frame not in response.content
+        assert b"\n\nevent: error\n" in response.content
+        assert b"[DONE]" not in response.content
+        event, = app.state.store.events()
+        assert event["status"] == "failed" and event["http_status"] == 502
+        assert app.state.discovery.observation(engine.id).inflight == 0
+
+
+async def test_disconnect_after_done_cannot_cancel_queued_commit(tmp_path, monkeypatch):
+    class Stream(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b'data: {"choices":[{"delta":{"content":"hello"}}]}\n\n'
+            yield b'data: [DONE]\n\n'
+
+    async def upstream(request):
+        if request.url.path.endswith("/models"):
+            return httpx.Response(200, json={"data": [{"id": "fixture"}]})
+        if request.url.path.endswith("/chat/completions"):
+            return httpx.Response(200, stream=Stream(), headers={"content-type": "text/event-stream"})
+        return httpx.Response(404)
+
+    queued = asyncio.Event()
+    release = asyncio.Event()
+    to_thread = asyncio.to_thread
+
+    async def pause_commit(function, *args, **kwargs):
+        if function.__name__ == "persist":
+            queued.set()
+            await release.wait()
+        return await to_thread(function, *args, **kwargs)
+
+    app, engine, client, http = await router(tmp_path, upstream, managed=True)
+    async with app.router.lifespan_context(app), http:
+        monkeypatch.setattr(asyncio, "to_thread", pause_commit)
+        request = Request({
+            "type": "http",
+            "path": "/v1/chat/completions",
+            "headers": [(b"authorization", http.headers["Authorization"].encode())],
+            "client": ("127.0.0.1", 8000),
+            "query_string": b"",
+        })
+        request.state.caller_key_present = True
+        payload = {"model": "auto", "stream": True, "messages": []}
+        stream = app.state.proxy.recovering_stream(request, payload, client)
+        first = await anext(stream)
+        assert b"hello" in first, request.state.router_event
+        assert b"[DONE]" in await anext(stream)
+        pending = asyncio.create_task(anext(stream, None))
+        try:
+            await asyncio.wait_for(queued.wait(), 3)
+            pending.cancel()
+            await asyncio.sleep(0)
+        finally:
+            release.set()
+            await asyncio.gather(pending, return_exceptions=True)
+        assert app.state.store.events()[0]["status"] == "completed"
+        assert app.state.discovery.observation(engine.id).inflight == 0

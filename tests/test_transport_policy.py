@@ -12,8 +12,13 @@ from gateway.schema import Client, Configuration, Engine, Route, Selector
 
 
 async def make_router(tmp_path, handler, **engine_options):
+    async def serve(request):
+        if request.method == "GET" and request.url.path == "/health":
+            return httpx.Response(404)
+        return await handler(request)
+
     app = create_app(
-        str(tmp_path), background=False, transport=httpx.MockTransport(handler)
+        str(tmp_path), background=False, transport=httpx.MockTransport(serve)
     )
     local = Engine(name="Primary", base_url="http://primary.test/v1", **engine_options)
     backup = Engine(

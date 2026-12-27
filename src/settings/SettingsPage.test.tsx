@@ -96,6 +96,8 @@ describe("Saved settings and inherited choices", () => {
   it("keeps saved effects distinct from drafts and updates both pages after save", async () => {
     const initial = fixtureConfig();
     initial.discovery.targets = ["192.0.2.0/24"];
+    const approvedPorts = [...initial.discovery.http_ports];
+    const approvedSummary = `Only approved ports (${approvedPorts.join(", ")})`;
     const saved = vi.fn();
     function Console() {
       const [config, setConfig] = useState(initial);
@@ -148,7 +150,24 @@ describe("Saved settings and inherited choices", () => {
     await user.click(screen.getByRole("button", { name: "Save discovery" }));
     await within(discovery).findByText(/Automatic registration is on/);
     expect(discovery).toHaveTextContent("Automatic sweeps off");
-    expect(discovery).toHaveTextContent("No sweep ports receive HTTP requests");
+    expect(discovery).toHaveTextContent(approvedSummary);
+    expect(saved.mock.calls[1][0].discovery.http_ports).toEqual(approvedPorts);
     expect(saved.mock.calls[1][0].security.client_auth_enabled).toBe(true);
+
+    const ports = screen.getByRole("textbox", {
+      name: /Ports approved for HTTP inspection/,
+    });
+    await user.clear(ports);
+    expect(ports).toHaveValue("");
+    expect(discovery).toHaveTextContent(approvedSummary);
+    expect(saved).toHaveBeenCalledTimes(2);
+
+    await user.click(screen.getByRole("button", { name: "Save discovery" }));
+    await within(discovery).findByText(/No sweep ports receive HTTP requests/);
+    expect(saved.mock.calls[2][0].discovery.http_ports).toEqual([]);
+    expect(saved.mock.calls[2][0].discovery.auto_register).toBe(true);
+    await user.click(screen.getByRole("tab", { name: "Access" }));
+    expect(access).toHaveTextContent("No sweep ports are approved for HTTP inspection");
+    expect(access).toHaveTextContent("Automatic registration is on");
   });
 });

@@ -450,6 +450,9 @@ async def test_plain_catalog_respects_saved_capabilities_for_agent_requests(tmp_
     async def endpoint(request):
         if request.url.path.endswith("/models"):
             return httpx.Response(200, json={"data": [{"id": "current-model"}]})
+        if request.url.path == "/health":
+            return httpx.Response(404)
+        assert request.method == "POST" and request.url.path == "/v1/chat/completions"
         calls.append(json.loads(request.content))
         return httpx.Response(
             200,
@@ -465,7 +468,15 @@ async def test_plain_catalog_respects_saved_capabilities_for_agent_requests(tmp_
         base_url="http://provider.test/v1",
         capabilities=["text", "streaming", "vision"],
     )
-    app.state.store.save(Configuration(engines=[engine], routes=[Route(name="work")]))
+    shared = Client(name="Agent client", route_names=["work"])
+    app.state.store.save(
+        Configuration(
+            engines=[engine],
+            routes=[Route(name="work")],
+            clients=[shared],
+            security=Security(anonymous_client_id=shared.id),
+        )
+    )
     await app.state.discovery.refresh()
     payload = {
         "model": "work",

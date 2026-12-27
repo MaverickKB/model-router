@@ -150,7 +150,7 @@ async def test_actual_asgi_foreign_and_spoofed_source_never_submit(tmp_path, sou
         transport = httpx.ASGITransport(app=app, client=(source, 123))
         async with httpx.AsyncClient(transport=transport, base_url="http://router.test") as client:
             response = await client.post("/v1/systemone", json=PAYLOAD,
-                                         headers={"X-Forwarded-For": "127.0.0.1", "X-Principal": "Cairn"})
+                                         headers={"X-Forwarded-For": "127.0.0.1", "X-Principal": "Assistant"})
             assert response.status_code == 403
     assert not calls
 

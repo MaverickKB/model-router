@@ -1,47 +1,38 @@
 import { useState } from "react";
 import type { EngineView, Job } from "../types";
-import { callerDisplayName } from "../caller-identity";
+import { workloadLabel } from "../workload";
+import { currentRequests } from "../request-status";
+import { isActive, isError, searchText } from "./request-history";
 import { sourceTimeLabel } from "../source-time";
 import { durationLabel, rateLabel } from "../performance-format";
 import { DebugPanel } from "./DebugPanel";
 import "./traffic.css";
 
-type Filter = "All" | "Active" | "Errors" | "Completed";
+const filters = ["All", "Active", "Running", "Waiting", "Recovering", "Routing", "Errors", "Orphaned", "Completed"] as const;
+type Filter = (typeof filters)[number];
 
 export function TrafficView({
   events,
   engines,
+  onSelect,
 }: {
   events: Job[];
   engines: EngineView[];
+  onSelect: (event: Job) => void;
 }) {
   const [filter, setFilter] = useState<Filter>("All");
   const [search, setSearch] = useState("");
   const visible: Job[] = [];
-  for (const event of events) {
-    if (filter === "Active" && !isActive(event.status)) continue;
-    if (filter === "Errors" && !isError(event.status)) continue;
-    if (filter === "Completed" && event.status !== "completed") continue;
-    if (search.trim()) {
-      const needle = search.trim().toLowerCase();
-      let matched = false;
-      const fields: (string | undefined)[] = [
-        event.id,
-        event.requested,
-        event.client,
-        event.engine,
-        event.model,
-        event.caller?.name,
-        event.caller?.source_address,
-      ];
-      for (const field of fields) {
-        if (field && field.toLowerCase().includes(needle)) {
-          matched = true;
-          break;
-        }
-      }
-      if (!matched) continue;
+  const needle = search.trim().toLowerCase();
+  for (const event of currentRequests(events)) {
+    if (filter === "Active") {
+      if (!isActive(event)) continue;
+    } else if (filter === "Errors") {
+      if (!isError(event) && event.status !== "cancelled") continue;
+    } else if (filter !== "All" && event.status !== filter.toLowerCase()) {
+      continue;
     }
+    if (needle && !searchText(event).includes(needle)) continue;
     visible.push(event);
   }
 
@@ -59,12 +50,12 @@ export function TrafficView({
           <input
             className="traffic-search"
             aria-label="Search traffic"
-            placeholder="Search traffic"
+            placeholder="Search agent, job, session…"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
           />
           <div className="traffic-filter-buttons">
-            {(["All", "Active", "Errors", "Completed"] as Filter[]).map(
+            {filters.map(
               (value) => (
                 <button
                   key={value}
@@ -86,7 +77,7 @@ export function TrafficView({
             <thead>
               <tr>
                 <th>Time</th>
-                <th>Source</th>
+                <th>Caller / source</th>
                 <th>Requested</th>
                 <th>Route</th>
                 <th>Engine</th>
@@ -106,10 +97,19 @@ export function TrafficView({
               {visible.map((event) => (
                 <tr key={event.id}>
                   <td>{sourceTimeLabel(event.ts)}</td>
-                  <td>
-                    {event.caller
-                      ? callerDisplayName(event.caller)
-                      : event.client}
+                  <td className="traffic-caller">
+                    <button
+                      className="text-button"
+                      onClick={() => onSelect(event)}
+                      title="Inspect request and caller"
+                    >
+                      {event.caller ? workloadLabel(event.caller) : "Caller not recorded"}
+                    </button>
+                    <small className="traffic-model">
+                      {event.caller?.source_label || event.caller?.source_address}
+                      {event.caller?.account_id && <> · {event.caller.name}</>}
+                      {!event.caller && event.client}
+                    </small>
                   </td>
                   <td>{event.requested}</td>
                   <td>{event.decision?.route ?? ""}</td>
@@ -127,7 +127,7 @@ export function TrafficView({
                       <small className="traffic-http">{event.http_status}</small>
                     ) : null}
                   </td>
-                  <td>{event.stream ? "stream" : "json"}</td>
+                  <td>{event.protocol || (event.stream ? "stream" : "json")}</td>
                   <td>
                     {event.elapsed_ms !== undefined
                       ? durationLabel(event.elapsed_ms)
@@ -155,7 +155,7 @@ export function TrafficView({
                         )
                       : ""}
                   </td>
-                  <td>{event.attempts.length}</td>
+                  <td>{event.attempts?.length ?? ""}</td>
                   <td>{lastAttemptLabel(event)}</td>
                 </tr>
               ))}
@@ -172,19 +172,6 @@ export function TrafficView({
   );
 }
 
-function isActive(status: string) {
-  return (
-    status === "routing" ||
-    status === "waiting" ||
-    status === "running" ||
-    status === "recovering"
-  );
-}
-
-function isError(status: string) {
-  return status === "failed" || status === "cancelled" || status === "denied";
-}
-
 function engineName(event: Job, engines: EngineView[]) {
   if (event.engine) return event.engine;
   if (!event.engine_id) return "";
@@ -198,7 +185,7 @@ function queueLabel(event: Job) {
   if (event.performance?.queue_ms !== undefined) {
     return durationLabel(event.performance.queue_ms);
   }
-  if (event.attempts.length === 0) return "";
+  if (!event.attempts?.length) return "";
   const last = event.attempts[event.attempts.length - 1];
   if (last.queue_ms !== undefined) {
     return durationLabel(last.queue_ms);
@@ -207,7 +194,8 @@ function queueLabel(event: Job) {
 }
 
 function lastAttemptLabel(event: Job) {
-  if (event.attempts.length === 0) return "";
+  if (event.code) return event.code;
+  if (!event.attempts?.length) return "";
   const last = event.attempts[event.attempts.length - 1];
   return last.status ?? "";
 }

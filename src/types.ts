@@ -186,7 +186,20 @@ export interface Decision {
   error?: string;
   required_capabilities?: string[];
 }
+export interface CallerWorkload {
+  profile?: string;
+  platform?: string;
+  session_id?: string;
+  conversation_id?: string;
+  job_id?: string;
+  job_name?: string;
+  pid?: string;
+  service?: string;
+  process?: string;
+  observed_pid?: string;
+}
 export interface ObservedCaller {
+  workload?: CallerWorkload;
   id: string;
   policy_id: string | null;
   account_id?: string | null;
@@ -232,22 +245,28 @@ export interface ObservedCaller {
   recent_source_addresses?: string[];
 }
 export interface Job {
+  // Native jobs report their own outcome without a routing policy or attempts.
+  protocol?: string;
+  native_job_state?: string;
+  previous_status?: string;
+  orphaned_at?: number;
+  code?: string;
   caller?: ObservedCaller | null;
   id: string;
   ts: number;
-  client_id: string;
-  client: string;
-  requested: string;
+  client_id?: string;
+  client?: string;
+  requested?: string;
   status: string;
-  attempts: Candidate[];
-  decision: Decision;
+  attempts?: Candidate[];
+  decision?: Decision;
   engine_id?: string;
   engine?: string;
   model?: string;
   tier?: string;
   elapsed_ms?: number;
   http_status?: number;
-  stream: boolean;
+  stream?: boolean;
   usage?: {
     prompt_tokens: number;
     completion_tokens: number;

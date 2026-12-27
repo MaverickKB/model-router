@@ -30,6 +30,9 @@ MAX_ACCOUNT_KEYS = 20
 MAX_ACCOUNT_DEVICES = 10
 KEY_TOUCH_SECONDS = 60
 ACCOUNT_STATUSES = ("pending", "active", "suspended")
+ACTIVE_EVENT_SQL = (
+    "json_extract(body, '$.status') IN ('routing', 'waiting', 'running', 'recovering')"
+)
 ACTIVATION_PURPOSES = ("activate", "reset")
 USAGE_RETENTION_SECONDS = 35 * 86400
 ACCOUNT_FIELDS = (
@@ -92,6 +95,7 @@ class Store:
         fresh_install = not path.exists()
         self.cipher = CredentialCipher(root)
         self.lock = threading.RLock()
+        self.live_ids: set[str] = set()
         self._caller_source_evidence = DiscoveryCallerEvidence(
             self.discovery_directory
         )
@@ -192,6 +196,14 @@ class Store:
               PRIMARY KEY (account_id, key_id, window_start, window_seconds));
             CREATE INDEX IF NOT EXISTS key_usage_window ON key_usage(window_start);
         """)
+        # Keep polling and restart cleanup independent of the retained history size.
+        self.db.execute(
+            f"CREATE INDEX IF NOT EXISTS events_active_ts ON events(ts) WHERE {ACTIVE_EVENT_SQL}"
+        )
+        self.db.execute(
+            "CREATE INDEX IF NOT EXISTS events_orphaned_ts ON events(ts) "
+            "WHERE json_extract(body, '$.status') = 'orphaned'"
+        )
         self.db.execute(
             "INSERT OR IGNORE INTO installation VALUES (1, ?)",
             (0 if fresh_install else 1,),
@@ -340,14 +352,17 @@ class Store:
             self.db.commit()
 
     def interrupt_unfinished(self):
-        with self.lock:
-            for event in self.events(limit=100000):
-                if event.get("status") in {"routing", "waiting", "running"}:
-                    event.update(
-                        status="interrupted",
-                        elapsed_ms=round((time.time() - event["ts"]) * 1000),
-                    )
-                    self.event(event)
+        """No pending request survives a process restart, including recovery waits."""
+        with self.lock, self.db:
+            self.db.execute(
+                f"""
+                UPDATE events
+                SET body = json_set(body, '$.status', 'interrupted',
+                    '$.elapsed_ms', CAST(ROUND((? - ts) * 1000) AS INTEGER))
+                WHERE {ACTIVE_EVENT_SQL}
+                """,
+                (time.time(),),
+            )
 
     def config(self) -> Configuration:
         # Policy reads on the request path do not perform SQLite I/O.
@@ -550,6 +565,38 @@ class Store:
     def has_key(self, client_id: str) -> bool:
         return client_id in self._key_owners
 
+    def begin_event(self, event: dict):
+        with self.lock:
+            self.live_ids.add(event["id"])
+            self.event(event)
+
+    def _mark_unowned(self, request_id: str):
+        self.db.execute(
+            f"""
+            UPDATE events SET body = json_set(body,
+                '$.previous_status', json_extract(body, '$.status'),
+                '$.status', 'orphaned', '$.code', 'owner_missing',
+                '$.orphaned_at', ?)
+            WHERE id = ? AND {ACTIVE_EVENT_SQL}
+            """,
+            (time.time(), request_id),
+        )
+
+    def end_event(self, request_id: str):
+        with self.lock, self.db:
+            self.live_ids.discard(request_id)
+            self._mark_unowned(request_id)
+
+    def live_history(self):
+        """Only the single serving process can attest to current ownership."""
+        with self.lock:
+            rows = self.db.execute(f"SELECT id FROM events WHERE {ACTIVE_EVENT_SQL}").fetchall()
+            with self.db:
+                for (request_id,) in rows:
+                    if request_id not in self.live_ids:
+                        self._mark_unowned(request_id)
+            return self.events()
+
     def event(self, event: dict):
         with self.lock:
             self.db.execute(
@@ -557,7 +604,8 @@ class Store:
                 (event["id"], event["ts"], json.dumps(event)),
             )
             self.db.execute(
-                "DELETE FROM events WHERE ts < ?", (time.time() - 7 * 86400,)
+                f"DELETE FROM events WHERE ts < ? AND NOT COALESCE(({ACTIVE_EVENT_SQL}), 0)",
+                (time.time() - 7 * 86400,),
             )
             self.db.commit()
 
@@ -573,12 +621,29 @@ class Store:
         return events
 
     def events(self, limit=100) -> list[dict]:
+        """Show the latest requests plus any still active outside that window."""
         with self.lock:
             labels = self.caller_source_names()
             hostnames = self.discovered_source_hostnames()
             events = []
             for row in self.db.execute(
-                "SELECT body FROM events ORDER BY ts DESC LIMIT ?", (limit,)
+                f"""
+                WITH recent AS (
+                    SELECT rowid FROM events ORDER BY ts DESC LIMIT ?
+                ), orphaned AS (
+                    SELECT rowid FROM events WHERE json_extract(body, '$.status') = 'orphaned'
+                    ORDER BY ts DESC LIMIT 20
+                )
+                SELECT body FROM events
+                WHERE rowid IN (
+                    SELECT rowid FROM recent
+                    UNION SELECT rowid FROM orphaned
+                    UNION
+                    SELECT rowid FROM events WHERE {ACTIVE_EVENT_SQL}
+                )
+                ORDER BY ts DESC
+                """,
+                (limit,),
             ):
                 event = json.loads(row[0])
                 private = getattr(self, "private_event_filter", None)

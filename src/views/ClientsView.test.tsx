@@ -490,7 +490,7 @@ it("leads with a CIDR client name, keeps the IP secondary, and shows reported ag
       {...props(
         [
           observation("named", {
-            reported_name: "Cairn Tessera",
+            reported_name: "Sample agent",
             client_family: "OpenAI Python",
             identity_quality: "self_reported",
             last_seen: Date.now() / 1000 - 3 * 86400,
@@ -502,7 +502,7 @@ it("leads with a CIDR client name, keeps the IP secondary, and shows reported ag
   );
   const card = screen.getByRole("button", { name: "Inspect source Lab Mac" });
   expect(card.querySelector("strong")).toHaveTextContent(
-    "Lab Mac · Cairn Tessera",
+    "Lab Mac · Sample agent",
   );
   expect(within(card).getByText(/192\.0\.2\.30/)).toBeVisible();
   expect(card).toHaveTextContent("OpenAI Python");
@@ -524,19 +524,19 @@ it("labels an unknown address honestly and states when no agent identity was rep
 it("uses a reported hostname without changing the source key", () => {
   const callers = [
     observation("mac", {
-      source_address: "100.114.203.45",
-      source_hostname: "Kenneth’s MacBook Pro",
+      source_address: "198.51.100.45",
+      source_hostname: "Alex’s laptop",
     }),
   ];
   render(<ClientsView {...props(callers)} />);
   const card = screen.getByRole("button", {
-    name: "Inspect source Kenneth’s MacBook Pro",
+    name: "Inspect source Alex’s laptop",
   });
   expect(card.querySelector("strong")).toHaveTextContent(
-    "Kenneth’s MacBook Pro",
+    "Alex’s laptop",
   );
-  expect(card).toHaveTextContent("100.114.203.45");
-  expect(groupCallerSources(callers)[0].key).toBe("addr:100.114.203.45");
+  expect(card).toHaveTextContent("198.51.100.45");
+  expect(groupCallerSources(callers)[0].key).toBe("addr:198.51.100.45");
 });
 
 it("uses the most specific unique CIDR name and leaves equal-prefix conflicts unnamed", () => {
@@ -604,9 +604,9 @@ it("leads with a reported agent name when no client or hostname is known", () =>
 it("does not invent a name for an address from a historic host snapshot", () => {
   expect(
     groupCallerSources([
-      observation("unknown-tailnet", { source_address: "100.114.203.45" }),
+      observation("unknown-tailnet", { source_address: "198.51.100.45" }),
     ])[0].displayName,
-  ).toBe("100.114.203.45");
+  ).toBe("198.51.100.45");
 });
 
 

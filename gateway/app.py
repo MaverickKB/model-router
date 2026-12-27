@@ -40,10 +40,27 @@ from .schema import Configuration, Engine
 from .security.body_limit import BodyLimit
 from .usage_principals import resolve as resolve_principal
 from .usage_report import caller_report, principal_usage_report
-from .speech import register_speech, speech_decision
+from .speech import register_speech, speech_decision, speech_options
 from .store import Conflict, Store
+from .durable import durable
 from .topology import route_map
 from .updates import Updates
+
+
+class RequestOwnership:
+    """Keep the lease through streaming, disconnect handling and background cleanup."""
+
+    def __init__(self, app, store):
+        self.app = app
+        self.store = store
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            event = scope.get("state", {}).get("router_event")
+            if event is not None:
+                await durable(self.store.end_event, event["id"])
 
 
 def create_app(state_dir: str | None = None, background=True, transport=None, speech_connector=None, native_probe=None, native_exit_probe=None):
@@ -147,6 +164,7 @@ def create_app(state_dir: str | None = None, background=True, transport=None, sp
         description="Authenticated, policy-controlled OpenAI-compatible chat routing with optional service discovery",
     )
     management = APIRouter()
+    app.add_middleware(RequestOwnership, store=store)
     app.add_middleware(BodyLimit)
     app.state.store, app.state.discovery, app.state.identity = (
         store,
@@ -203,7 +221,8 @@ def create_app(state_dir: str | None = None, background=True, transport=None, sp
         )
         return client
 
-    register_speech(app, store, discovery, identity, identify_caller, speech_connector)
+    speech_settings = speech_options()
+    register_speech(app, store, discovery, identity, identify_caller, speech_settings, speech_connector)
 
     @app.exception_handler(json.JSONDecodeError)
     async def invalid_json(request, exc):
@@ -370,7 +389,7 @@ def create_app(state_dir: str | None = None, background=True, transport=None, sp
             "engine_merge_suggestions": suggestions(engines),
             "route_map": route_map(config, engines, connections, store.accounts()),
             "account_levels_in_use": store.level_account_counts(),
-            "events": await asyncio.to_thread(store.events),
+            "events": await asyncio.to_thread(store.live_history),
             "caller_usage": await asyncio.to_thread(store.caller_usage_ranges),
             "clients": [
                 {**c.model_dump(), "has_key": store.has_key(c.id)}
@@ -434,6 +453,23 @@ def create_app(state_dir: str | None = None, background=True, transport=None, sp
     async def rotate_operator_key(request: Request):
         return await identity.rotate_key(request)
 
+    @management.get("/reload")
+    async def reload_status(request: Request):
+        await identity.require_operator(request)
+        server = getattr(app.state, "reload_server", None)
+        if server is None:
+            return {"enabled": False}
+        return {"enabled": True, "pending": server.pending, "generation": server.generation}
+
+    @management.post("/reload", status_code=202)
+    async def hot_reload(request: Request):
+        await identity.require_operator(request, True)
+        server = getattr(app.state, "reload_server", None)
+        if server is None:
+            raise HTTPException(409, "Start the router with python -m gateway.serve")
+        server.request_reload()
+        return {"pending": True, "generation": server.generation}
+
     @management.get("/updates")
     async def update_status(request: Request, refresh: bool = False):
         await identity.require_operator(request)
@@ -455,7 +491,11 @@ def create_app(state_dir: str | None = None, background=True, transport=None, sp
 
         async def restart():
             await asyncio.sleep(0.4)
-            updates.restart()
+            server = getattr(app.state, "reload_server", None)
+            if server is None:
+                updates.restart()
+            else:
+                server.request_reload()
 
         asyncio.create_task(restart())
         return result
@@ -754,9 +794,9 @@ def create_app(state_dir: str | None = None, background=True, transport=None, sp
                     for c in decision["candidates"]
                 ):
                     serving = "systemone-native"
-            speech_route = route.name == "cairn_voice"
+            speech_route = route.name == speech_settings["model"]
             if speech_route:
-                decision = speech_decision(config, views, client, request, consider_capacity=False)
+                decision = speech_decision(config, views, client, request, route.name, consider_capacity=False)
                 serving = "speech"
             recovering_alias = (
                 route.enabled and route.recovery_seconds != 0 and route.primary.hosts

@@ -27,6 +27,6 @@ export function UsageMeter({ usage }: { usage: AccountUsage | null }) {
 export function concurrencyLabel(usage: AccountUsage | null) {
   if (!usage) return "";
   return usage.max_concurrency === null
-    ? `${usage.active_requests} running · unlimited concurrency`
-    : `${usage.active_requests} of ${usage.max_concurrency} running`;
+    ? `${usage.active_requests} slots in use · unlimited concurrency`
+    : `${usage.active_requests} of ${usage.max_concurrency} slots in use`;
 }

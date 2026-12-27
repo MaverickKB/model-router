@@ -1,7 +1,6 @@
 """One authenticated, bounded literal-word delivery per WebSocket.
 
-Cairn selects words locally. This transport owns neither conversation nor room
-leases, and provider completion never claims that a person heard the output.
+Callers select the words. Provider completion only confirms transport delivery.
 """
 
 from __future__ import annotations
@@ -9,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import os
 import time
 from contextlib import suppress
 from uuid import uuid4
@@ -49,17 +49,24 @@ PROVIDER_CLOSE_SECONDS = 2.5
 PROVIDER_GRACE_SECONDS = 1.5
 RECHECK_SECONDS = 1
 OPTIONS = {
-    "model": "cairn_voice",
-    "voice": "cairn",
+    "model": "tts",
+    "voice": "narrator",
     "language": "en",
     "codec": "pcm",
     "sample_rate": "24000",
 }
 
 
-def permitted(client, connection, config):
+def speech_options():
+    options = OPTIONS.copy()
+    options["model"] = os.environ.get("MODEL_ROUTER_SPEECH_ROUTE", options["model"])
+    options["voice"] = os.environ.get("MODEL_ROUTER_SPEECH_VOICE", options["voice"])
+    return options
+
+
+def permitted(client, connection, config, route_name):
     """Only a dedicated keyed agent may receive this paid transport grant."""
-    route = next((r for r in config.routes if r.name == "cairn_voice"), None)
+    route = next((r for r in config.routes if r.name == route_name), None)
     return bool(
         route
         and route.enabled
@@ -70,20 +77,20 @@ def permitted(client, connection, config):
         and client.enabled
         and client.kind == "agent"
         and client.allow_cloud
-        and "cairn_voice" in client.route_names
+        and route_name in client.route_names
         and client.engine_ids
         and SERVICE in client.model_patterns
     )
 
 
-def speech_decision(config, views, client, connection, *, consider_capacity=True):
-    if not permitted(client, connection, config):
+def speech_decision(config, views, client, connection, route_name, *, consider_capacity=True):
+    if not permitted(client, connection, config, route_name):
         return {"candidates": [], "rejections": [], "status": 403}
     result = decide(
         config,
         views,
         client,
-        {"model": "cairn_voice"},
+        {"model": route_name},
         consider_capacity=consider_capacity,
         caller_key_present=True,
         required_capabilities={"speech", "streaming"},
@@ -326,7 +333,9 @@ class Delivery:
             await asyncio.gather(*tasks, return_exceptions=True)
 
 
-def register_speech(app, store, discovery, identity, identify_caller, connector=None):
+def register_speech(app, store, discovery, identity, identify_caller, options, connector=None):
+    route_name = options["model"]
+    voice = options["voice"]
     connect = connector or connect_provider
 
     @app.websocket("/v1/audio/speech")
@@ -338,8 +347,8 @@ def register_speech(app, store, discovery, identity, identify_caller, connector=
             # Refuse before accept and before any provider/socket work. Duplicate
             # query fields are also forbidden: there is one canonical delivery.
             if (
-                len(socket.query_params.multi_items()) != len(OPTIONS)
-                or dict(socket.query_params) != OPTIONS
+                len(socket.query_params.multi_items()) != len(options)
+                or dict(socket.query_params) != options
             ):
                 raise SpeechFault("unsupported_options")
             client = await identify_caller(socket)
@@ -350,11 +359,13 @@ def register_speech(app, store, discovery, identity, identify_caller, connector=
                 except HTTPException:
                     raise SpeechFault("authorization_revoked") from None
                 config = store.config()
-                if current.id != client.id or not permitted(current, socket, config):
+                if current.id != client.id:
                     raise SpeechFault("authorization_revoked")
                 decision = speech_decision(
-                    config, discovery.views(), current, socket, consider_capacity=False
+                    config, discovery.views(), current, socket, route_name, consider_capacity=False
                 )
+                if decision.get("status") == 403:
+                    raise SpeechFault("authorization_revoked")
                 if delivery is not None and not any(
                     c["engine_id"] == engine.id for c in decision["candidates"]
                 ):
@@ -366,14 +377,14 @@ def register_speech(app, store, discovery, identity, identify_caller, connector=
                 raise SpeechFault("speech_unavailable")
             candidate = decision["candidates"][0]
             engine = next(e for e in config.engines if e.id == candidate["engine_id"])
-            if engine.value_mappings.get("voice", {}).get("cairn") != "rex":
+            if engine.value_mappings.get("voice", {}).get(voice) != "rex":
                 raise SpeechFault("unsupported_voice")
             headers = await discovery.headers(engine)  # static-only, after grant
             current, config, fresh = await authorize()
             if not any(c["engine_id"] == engine.id for c in fresh["candidates"]):
                 raise SpeechFault("authorization_revoked")
             engine = next(e for e in config.engines if e.id == engine.id)
-            if engine.value_mappings.get("voice", {}).get("cairn") != "rex":
+            if engine.value_mappings.get("voice", {}).get(voice) != "rex":
                 raise SpeechFault("unsupported_voice")
             slot = InflightRequest.claim(
                 discovery.observation(engine.id),
@@ -396,14 +407,14 @@ def register_speech(app, store, discovery, identity, identify_caller, connector=
                     {
                         "type": "route.bound",
                         "request_id": str(uuid4()),
-                        "route": "cairn_voice",
+                        "route": route_name,
                         "revision": config.revision,
                         "client_id": current.id,
                         "engine_id": engine.id,
                         "protocol": "xai_tts",
                         "service": SERVICE,
                         "cloud": True,
-                        "voice": "cairn",
+                        "voice": voice,
                         "provider_voice": "rex",
                         "codec": "pcm",
                         "sample_rate": 24000,

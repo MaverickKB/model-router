@@ -286,9 +286,12 @@ async def test_client_close_at_done_records_completed_before_upstream_eof(tmp_pa
     async with serving(upstream) as upstream_url:
         app = create_app(str(tmp_path), background=False)
         engine = Engine(name="Tool service", base_url=upstream_url + "/v1")
-        app.state.store.save(Configuration(engines=[engine]))
+        caller = Client(name="Tool client", route_names=["auto"])
+        app.state.store.save(Configuration(engines=[engine], clients=[caller]))
+        key = app.state.store.issue_key(caller.id)
         await app.state.discovery.refresh()
-        async with serving(app) as router_url, httpx.AsyncClient(timeout=5) as client:
+        headers = {"Authorization": "Bearer " + key}
+        async with serving(app) as router_url, httpx.AsyncClient(headers=headers, timeout=5) as client:
             async with client.stream(
                 "POST",
                 router_url + "/v1/chat/completions",

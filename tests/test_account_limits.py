@@ -758,7 +758,7 @@ async def test_client_and_unkeyed_principals_are_never_limited_or_metered(
         assert not {"account_id", "limit", "stream_options_injected"} & set(event)
         # Changed 2026-10-19: counting is unconditional. A client-key caller and
         # an unkeyed caller both get a principal row and a usage block, because
-        # Ken needs token counts before any limit exists. Enforcement is still
+        # Collect token counts before any limit exists. Enforcement is still
         # absent -- that is what the three assertions above prove.
         # A non-streamed response carries the engine's own usage report; a
         # streamed one is counted from chunks, so its count is an estimate.

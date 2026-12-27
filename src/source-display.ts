@@ -1,3 +1,4 @@
+import { agentName } from "./workload";
 import type { Client, ObservedCaller } from "./types";
 
 function addressBits(address: string): { value: bigint; width: number } | null {
@@ -84,7 +85,10 @@ export function sourceFriendlyName(
 export function sourceAgentLabel(callers: ObservedCaller[]): string {
   const names = new Set<string>();
   for (const caller of callers) {
-    if (caller.reported_name) names.add(caller.reported_name);
+    const name = agentName(caller);
+    if (name) names.add(name);
   }
-  return [...names].join(", ");
+  const labels = [...names];
+  if (labels.length <= 2) return labels.join(", ");
+  return `${labels[0]}, ${labels[1]} +${labels.length - 2}`;
 }

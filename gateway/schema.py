@@ -41,12 +41,8 @@ def identifier() -> str:
 class ModelSettings(Record):
     """Operator metadata about a model the host actually advertises.
 
-    There is deliberately no `enabled` field. Whether a model is routable is
-    decided by the host's own catalog and the engine's `model_patterns` -- never
-    by an operator flag that can disagree with the metal. A flag that hides a
-    resident model is how an alias ghost survived on the Sparks: the name was
-    reachable, the operator had marked it off, and nothing tied the two facts
-    together.
+    The host catalog and engine model patterns determine routability.
+    A separate model switch could contradict those live observations.
     """
 
     capabilities: list[str] = Field(default_factory=lambda: ["text", "streaming"])

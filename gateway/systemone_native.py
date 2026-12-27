@@ -5,6 +5,7 @@ import ipaddress
 import json
 import os
 from pathlib import Path
+import re
 import sqlite3
 import stat
 import subprocess
@@ -16,6 +17,8 @@ from fastapi import HTTPException
 from fastapi.responses import Response
 from anyio import CancelScope
 
+from .durable import durable
+
 from .adapters.jevos_native import (
     CONTRACT, MAX_BODY, MAX_REPLY, NativeFault, PROTOCOL,
     read_health, request_body, response_body, server_timing,
@@ -24,6 +27,9 @@ from .proxy import InflightRequest
 from .routing import decide
 
 TERMINAL = {"completed", "rejected", "recovered"}
+PROC_NET = Path("/proc/net")
+MAX_TCP_LINE = 1024
+MAX_TCP_TABLE_BYTES = 16 * 1024 * 1024
 
 
 def starttoken(pid):
@@ -81,6 +87,56 @@ def generation(engine):
         raise NativeFault("backend_owner_unknown") from None
 
 
+def tcp_port_clear(table: Path, port: int) -> bool:
+    """Only a complete Linux TCP table can prove the absence of a listener."""
+    endpoint = rb"[0-9A-F]{8}:[0-9A-F]{4}"
+    if table.name == "tcp6":
+        endpoint = rb"[0-9A-F]{32}:[0-9A-F]{4}"
+    with table.open("rb") as stream:
+        header = stream.readline(MAX_TCP_LINE)
+        columns = header.split()
+        if not header.endswith(b"\n") or len(columns) != 12:
+            return False
+        if columns[:2] != [b"sl", b"local_address"]:
+            return False
+        if columns[2] not in {b"rem_address", b"remote_address"}:
+            return False
+        tail = b"st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode"
+        if columns[3:] != tail.split():
+            return False
+        consumed = len(header)
+        while True:
+            line = stream.readline(MAX_TCP_LINE)
+            consumed += len(line)
+            if consumed > MAX_TCP_TABLE_BYTES:
+                return False
+            if not line:
+                return True
+            if not line.endswith(b"\n"):
+                return False
+            fields = line.upper().split()
+            # Queues and timers each occupy one field. Kernel details after
+            # the inode vary with socket state and are not used for ownership.
+            if len(fields) < 10 or not re.fullmatch(rb"\d+:", fields[0]):
+                return False
+            for address in fields[1:3]:
+                if not re.fullmatch(endpoint, address):
+                    return False
+            state = fields[3]
+            if not re.fullmatch(rb"0[1-9A-D]", state):
+                return False
+            if state == b"0A" and int(fields[1][-4:], 16) == port:
+                return False
+            for pair in fields[4:6]:
+                if not re.fullmatch(rb"[0-9A-F]+:[0-9A-F]+", pair):
+                    return False
+            if not re.fullmatch(rb"[0-9A-F]+", fields[6]):
+                return False
+            for number in fields[7:10]:
+                if not number.isdigit():
+                    return False
+
+
 def exited(record):
     """No healthy label, PID reuse or HTTP close substitutes for these OS proofs."""
     try:
@@ -102,18 +158,11 @@ def exited(record):
                     if stream.read(4097).strip():
                         return False
         port = urlsplit(record["endpoint"]).port
+        if not port:
+            return False
         for name in ("tcp", "tcp6"):
-            raw = Path("/proc/net") / name
-            if raw.stat().st_size > 131072:
+            if not tcp_port_clear(PROC_NET / name, port):
                 return False
-            with raw.open() as stream:
-                text = stream.read(131073)
-            if len(text) > 131072:
-                return False
-            for line in text.splitlines()[1:]:
-                parts = line.split()
-                if parts[3] == "0A" and int(parts[1].rsplit(":", 1)[1], 16) == port:
-                    return False
         return True
     except (OSError, ValueError, KeyError, IndexError, subprocess.SubprocessError, NativeFault):
         return False
@@ -139,22 +188,6 @@ def producer_headers(path):
             os.close(fd)
     except (OSError, UnicodeError):
         raise NativeFault("producer_credential_unavailable") from None
-
-
-async def durable(function, *args):
-    """A cancelled caller cannot strand a SQLite commit half-observed."""
-    task = asyncio.create_task(asyncio.to_thread(function, *args))
-    interrupted = False
-    with CancelScope(shield=True):
-        while not task.done():
-            try:
-                await asyncio.shield(task)
-            except asyncio.CancelledError:
-                interrupted = True
-    value = task.result()
-    if interrupted:
-        raise asyncio.CancelledError
-    return value
 
 
 class NativeOwner:

@@ -163,7 +163,7 @@ def test_same_hostname_and_address_does_not_suggest_a_merge():
         return {
             "id": name,
             "name": name,
-            "hostname": "spark1",
+            "hostname": "host1",
             "name_source": "operator",
             "base_url": base_url,
             "aliases": [],

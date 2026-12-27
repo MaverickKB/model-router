@@ -15,7 +15,7 @@ from gateway.app import create_app
 from gateway.schema import Client, Configuration, Engine, Route, Security, Selector
 
 QUERY = urlencode(speech.OPTIONS)
-WORDS = "Literal words chosen by Cairn, not a conversational prompt."
+WORDS = "Literal words chosen by the caller."
 FAKE_SECRET = "test-provider-secret-never-log"
 PCM = b"\x01\x00\x02\x00"
 
@@ -123,7 +123,9 @@ class Socket:
             await asyncio.wait_for(self.task, 3)
 
 
-async def make_router(tmp_path, provider=None, *, speech_engine_id=None, **client_options):
+async def make_router(
+    tmp_path, provider=None, *, route_name="tts", voice="narrator", **client_options
+):
     provider = provider or Provider()
     http_calls = []
 
@@ -141,23 +143,21 @@ async def make_router(tmp_path, provider=None, *, speech_engine_id=None, **clien
         transport=httpx.MockTransport(handle),
         speech_connector=provider,
     )
-    engine_options = {"id": speech_engine_id} if speech_engine_id else {}
     engine = Engine(
-        **engine_options,
         name="Paid speech",
         base_url="https://api.x.ai/v1",
         kind="cloud",
         protocol="xai_tts",
         model_patterns=[xai_tts.SERVICE],
-        value_mappings={"voice": {"cairn": "rex"}},
+        value_mappings={"voice": {voice: "rex"}},
         max_inflight=1,
     )
     local = Engine(name="Local", base_url="http://local.test/v1")
     options = {
-        "name": "Cairn renderer",
+        "name": "Example renderer",
         "kind": "agent",
         "allow_cloud": True,
-        "route_names": ["cairn_voice", "auto"],
+        "route_names": [route_name, "auto"],
         "engine_ids": [engine.id, local.id],
         "model_patterns": [xai_tts.SERVICE, "local-model"],
     }
@@ -178,7 +178,7 @@ async def make_router(tmp_path, provider=None, *, speech_engine_id=None, **clien
             routes=[
                 Route(name="auto"),
                 Route(
-                    name="cairn_voice",
+                    name=route_name,
                     require_caller_key=True,
                     primary=Selector(
                         kind="cloud",
@@ -309,12 +309,12 @@ async def test_denied_identity_never_connects_provider(tmp_path, principal):
     "query",
     [
         "model=xai-tts",
-        QUERY.replace("cairn_voice", "xai-tts"),
-        QUERY + "&model=cairn_voice",
+        QUERY.replace("tts", "xai-tts"),
+        QUERY + "&model=tts",
         QUERY + "&provider_url=https%3A%2F%2Fevil.test",
         QUERY.replace("pcm", "mp3"),
         QUERY.replace("24000", "48000"),
-        QUERY.replace("cairn&", "rex&"),
+        QUERY.replace("narrator&", "rex&"),
     ],
 )
 async def test_unsupported_or_direct_options_denied_before_provider(tmp_path, query):
@@ -508,7 +508,7 @@ async def test_http_catalog_and_local_auto_never_use_speech(tmp_path):
             )
         ).status_code == 200
         assert all("local.test" in url for url in calls)
-        for model in ["cairn_voice", "xai-tts"]:
+        for model in ["tts", "xai-tts"]:
             response = await http.post(
                 "/v1/chat/completions",
                 headers={"Authorization": f"Bearer {key}"},
@@ -518,7 +518,7 @@ async def test_http_catalog_and_local_auto_never_use_speech(tmp_path):
         response = await http.post(
             "/v1/systemone",
             headers={"Authorization": f"Bearer {key}"},
-            json={"model": "cairn_voice", "questions": [{"question": "speak?"}]},
+            json={"model": "tts", "questions": [{"question": "speak?"}]},
         )
         assert response.status_code >= 400
         shared_catalog = (await http.get("/v1/models")).json()["data"]
@@ -526,7 +526,7 @@ async def test_http_catalog_and_local_auto_never_use_speech(tmp_path):
         keyed_catalog = (
             await http.get("/v1/models", headers={"Authorization": f"Bearer {key}"})
         ).json()["data"]
-        voice = next(r for r in keyed_catalog if r["id"] == "cairn_voice")
+        voice = next(r for r in keyed_catalog if r["id"] == "tts")
         assert voice["serving"] == "speech"
         assert "xai-tts" not in [r["id"] for r in keyed_catalog]
     assert not provider.calls
@@ -725,7 +725,7 @@ async def test_enabled_account_with_cloud_grants_still_cannot_use_voice(tmp_path
     level = AccountLevel(
         name="Moore local clinical",
         allow_cloud=True,
-        route_names=["cairn_voice"],
+        route_names=["tts"],
         engine_ids=[engine.id],
         model_patterns=["xai-tts"],
     )
@@ -789,7 +789,7 @@ async def test_corrupt_catalog_cannot_cross_speech_into_chat_or_systemone(tmp_pa
             assert result.status_code >= 400
         catalog = (await http.get("/v1/models")).json()["data"]
         assert (
-            next(r for r in catalog if r["id"] == "cairn_voice")["serving"] == "speech"
+            next(r for r in catalog if r["id"] == "tts")["serving"] == "speech"
         )
         assert "xai-tts" not in [r["id"] for r in catalog]
     assert not provider.calls and not calls
@@ -932,7 +932,7 @@ async def test_unavailable_speech_route_is_advertised_as_speech_not_chat(tmp_pat
     app, _engine, _caller, key, _provider, _calls = await make_router(tmp_path)
     config = app.state.store.config()
     for route in config.routes:
-        if route.name == "cairn_voice":
+        if route.name == "tts":
             # A recovering alias (auto-discovered local host) with no speech
             # candidate: the row must stay a speech row and say it is unavailable.
             route.recovery_seconds = 30
@@ -947,5 +947,5 @@ async def test_unavailable_speech_route_is_advertised_as_speech_not_chat(tmp_pat
             answer = await http.get("/v1/models")
     rows = {row["id"]: row for row in answer.json()["data"]}
     assert answer.status_code == 200
-    assert rows["cairn_voice"]["serving"] == "speech"
-    assert rows["cairn_voice"]["available"] is False
+    assert rows["tts"]["serving"] == "speech"
+    assert rows["tts"]["available"] is False

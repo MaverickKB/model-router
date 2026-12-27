@@ -1,26 +1,5 @@
 """Reviewable duplicate-engine evidence. The address is identity, the name is a claim.
 
-Ken's rule, stated 2026-10-19:
-
-    "Names are unique and IP's are unique. they don't overlap."
-    "if the IPs are LAN and Tailscale - then they should be linked by Alias… but if
-     the IPs are same subnet, IP wins over Alias and we have a name error"
-    "when an alias is used, like 'Spark' but we have 2 of them with unique IPs on the
-     same subnet, that's a conflict. 'Spark1' and 'Spark2' does not conflict in Alias.
-     So, Alias can't win there. But, when Spark1 + LAN IP and Spark1 + Tailscale IP
-     are the same, that's not a name conflict in alias, that's a merge."
-    "a Spark1 + Wired LAN and a Spark1 + WiFi are also a merge, not a name conflict.
-     Hostname wins."
-    "be sure to give a manual override for that, such as a case when 1 machine might
-     have multiple IP addresses."
-
-The failure this replaces: the previous version built its key as (API path, port) and
-threw the host away. One machine written ``…:8888/v1`` and ``…:8888`` never matched,
-so a network scan appended a second record for the same box, and the detector
-reported nothing. Two different machines sharing a port and path would have matched.
-Both directions were wrong, because the key was a string that happened to be
-convenient rather than the identity.
-
 Precedence, strongest evidence first. The first rule that fires decides:
 
 1. Operator pin. A human declaration that these addresses are one machine. This is
@@ -36,10 +15,9 @@ Precedence, strongest evidence first. The first rule that fires decides:
 An alias is a claim. A hostname is identity. A name becomes an address only with
 resolver evidence; guessing is the bug this replaces.
 
-A display label is neither. ``name`` is what an operator typed, and it may be a
-sentence ("Spark 1 (currently 2 spark host)"). Only a field documented as a hostname,
-or an alias URL whose host is a name rather than an address, counts as hostname
-evidence. Two records sharing a label prove nothing and must not merge.
+Operators choose free-form display labels. Two records sharing a label alone
+must stay separate. Hostname evidence comes from a documented hostname field
+or an alias URL whose host is a name.
 
 ``resolve`` maps hostname -> address from discovery evidence. ``pins`` maps an address
 or a hostname -> machine key; both forms are accepted, because an operator who knows

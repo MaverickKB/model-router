@@ -1,6 +1,10 @@
-import type { CallerSource } from "../caller-sources";
-import type { CallerRoute, Job, RouteMap } from "../types";
-import { isRequestActive } from "../request-status";
+import {
+  groupCallerSources,
+  sourceKey,
+  type CallerSource,
+} from "../caller-sources";
+import { sourceFriendlyName } from "../source-display";
+import type { CallerRoute, Job, ObservedCaller, RouteMap } from "../types";
 
 export type SourceAccess = {
   state: "ready" | "mixed" | "blocked" | "unknown";
@@ -61,25 +65,45 @@ export function sourceRouteAccess(
   };
 }
 
-/** Attribute each request to its recorded source, independently of policy. */
-export function activeJobsForSource(
-  source: CallerSource,
-  routeName: string,
-  jobs: Job[],
-): Job[] {
-  return [
-    ...new Map(
-      jobs
-        .filter(
-          (job) =>
-            isRequestActive(job.status) &&
-            Boolean(job.caller) &&
-            (job.caller!.source_key
-              ? job.caller!.source_key === source.key
-              : job.caller!.source_address === source.address) &&
-            (job.decision.route || job.requested) === routeName,
-        )
-        .map((job) => [job.id, job]),
-    ).values(),
-  ];
+function hostName(source: CallerSource) {
+  const name = sourceFriendlyName(source.callers[0]);
+  if (name) return name;
+  if (source.address === "127.0.0.1" || source.address === "::1") {
+    return "Router host";
+  }
+  return source.address || "Source address unavailable";
+}
+
+export function routeSources(callers: ObservedCaller[], active: Job[]) {
+  // Observations supply hosts and access history. Only each request's
+  // caller identifies what is running on that host.
+  const observations = [...callers];
+  const known = new Set(callers.map(sourceKey));
+  const requests = new Map<string, Job[]>();
+  for (const job of active) {
+    if (!job.caller) continue;
+    const key = sourceKey(job.caller);
+    const jobs = requests.get(key) || [];
+    jobs.push(job);
+    requests.set(key, jobs);
+    // An in-flight call can predate or outlive its retained observation.
+    if (!known.has(key)) {
+      observations.push(job.caller);
+      known.add(key);
+    }
+  }
+
+  const sources = groupCallerSources(observations);
+  const cards = sources.map((source) => ({
+    ...source,
+    displayName: hostName(source),
+    jobs: requests.get(source.key) || [],
+  }));
+  // Running work comes before pending work, then idle sources by last seen.
+  function priority(card: { jobs: Job[] }) {
+    if (card.jobs.some((job) => job.status === "running")) return 2;
+    if (card.jobs.length) return 1;
+    return 0;
+  }
+  return cards.sort((a, b) => priority(b) - priority(a));
 }

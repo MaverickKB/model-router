@@ -24,7 +24,7 @@ Origin keys (all optional except `name`):
 |---|---|---|
 | `source_networks` | `[]` | CIDRs matched against the TCP peer address |
 | `source_tags` | `[]` | matched only when a `tag_resolver` is set |
-| `private` | `false` | adds the private header upstream, tags the event, hides events/callers from `/state` exports |
+| `private` | `false` | adds the private header upstream and tags the event. The operator live view includes the caller and event |
 | `allowed_routes` | `null` (any) | model/route names allowed; anything else gets 403 before routing |
 | `allowed_paths` | `null` (any) | HTTP paths allowed; others (and websockets) get 403 |
 | `strip_prefixes` / `strip_keys` | `[]` | keys removed from the body, `metadata` and `extra_body(.metadata)` |

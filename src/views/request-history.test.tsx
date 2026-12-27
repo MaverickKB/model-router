@@ -244,6 +244,7 @@ it("reports failures only for failed outcomes and does not blame selected-model 
   expect(failureReason(job)).toBe("Missing capability: tools");
   expect(failureReason({ ...job, model: "selected-model" })).toBe("");
   expect(failureReason({ ...job, status: "completed" })).toBe("");
+  if (!job.decision) throw new Error("Expected a routed request");
   const explicit = {
     ...job,
     model: "selected-model",
@@ -274,4 +275,42 @@ it("classifies active and error states without treating cancellation as either",
     matched: 0,
     groups: [],
   });
+});
+
+it("keeps native failures searchable alongside routed requests", () => {
+  const native: Job = {
+    id: "native",
+    ts: 101,
+    protocol: "jevos_native",
+    model: "example",
+    status: "failed",
+    code: "native_job_uncertain",
+  };
+  const history = groupRequestHistory(
+    [request("routed"), native],
+    "Errors",
+    "native_job_uncertain",
+  );
+  expect(history.matched).toBe(1);
+  expect(history.groups[0].latestFailure).toBe(native.code);
+});
+
+it("prioritizes machines with live activity and finds unlabelled services by exact observed PID", () => {
+  const idle = request("idle");
+  const busy = request("busy", {
+    status: "recovering",
+    caller: {
+      ...idle.caller!,
+      source_address: "192.0.2.60",
+      workload: {
+        service: "worker.service",
+        process: "python",
+        observed_pid: "28604",
+      },
+    },
+  });
+  const events = [idle, busy];
+  expect(groupRequestHistory(events, "All", "").groups[0].address).toBe("192.0.2.60");
+  expect(groupRequestHistory(events, "Active", "28604").matched).toBe(1);
+  expect(groupRequestHistory(events, "All", "worker.service").matched).toBe(1);
 });

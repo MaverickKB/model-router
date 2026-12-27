@@ -100,3 +100,28 @@
     margin-top: 8px;
   }
 }
+
+.workload-details {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 16px;
+  margin: 12px 0;
+  padding: 12px;
+  background: #ffffff05;
+  border-radius: 5px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.workload-details dt {
+  color: var(--muted);
+}
+.workload-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.workload-details code {
+  user-select: all;
+}
+.request-path > span, .map-jobs button {
+  overflow-wrap: anywhere;
+}

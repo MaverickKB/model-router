@@ -230,6 +230,7 @@ async def test_failed_terminal_commit_is_not_positive_capacity_release(tmp_path)
         assert fake.posts == 1
 
 
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Native owner proof reads Linux procfs")
 async def test_real_process_and_listener_exit_proof_is_positive_not_healthy(monkeypatch):
     child = await asyncio.create_subprocess_exec(sys.executable, "-c", "import time;time.sleep(.3)",
                                                   stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
@@ -290,3 +291,83 @@ async def test_actual_engine_specific_smaller_reply_limit_remains_uncertain(tmp_
         assert (await client.post("/v1/systemone", json=PAYLOAD)).status_code == 503
         assert app.state.native_owner._sql("read")["code"] == "native_reply_limit"
         assert app.state.discovery.observation(engine.id).inflight == 1
+
+
+@pytest.fixture
+def stopped_owner(tmp_path, monkeypatch):
+    monkeypatch.setattr(owner_source, "PROC_NET", tmp_path)
+    monkeypatch.setattr(
+        owner_source,
+        "unit_properties",
+        lambda _: {"MainPID": "0", "ActiveState": "inactive"},
+    )
+    for name, remote in (("tcp", "rem_address"), ("tcp6", "remote_address")):
+        (tmp_path / name).write_text(
+            f"sl local_address {remote} st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\n"
+        )
+    return {
+        "pid": 999999999,
+        "unit": "fixture.service",
+        "cgroup": f"/user.slice/user-{os.getuid()}.slice/nonexistent-native-fixture",
+        "endpoint": "http://127.0.0.1:8080",
+    }
+
+
+@pytest.mark.parametrize("table, width", [("tcp", 8), ("tcp6", 32)])
+def test_listener_after_old_size_limit_still_blocks_release(
+    tmp_path, stopped_owner, table, width
+):
+    path = tmp_path / table
+    address = "0" * width
+    counters = "00000000:00000000 00:00000000 00000000 1000 0 1 1 0000000000000000"
+    with path.open("a") as stream:
+        for index in range(1500):
+            stream.write(f"{index}: {address}:1F90 {address}:A000 01 {counters}\n")
+    assert path.stat().st_size > 131072
+    assert exited(stopped_owner)
+    with path.open("a") as stream:
+        stream.write(f"1500: {address}:1F90 {address}:0000 0A {counters}\n")
+    assert not exited(stopped_owner)
+
+
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        b"",
+        b"0: 0100007F:1F90 00000000:0000 0A",
+        b"0: 0100007F:1F90 00000000:0000 XX 0:0 0:0 0 0 0 0\n",
+        b"0: 0100007F:ZZZZ 00000000:0000 01 0:0 0:0 0 0 0 0\n",
+        b"0: 0100007F:1F90 00000000:0000 01 0:0 0:0 0 0 0 0",
+        b" " * 1024 + b"\n",
+    ],
+)
+def test_incomplete_listener_evidence_prevents_release(
+    tmp_path, stopped_owner, invalid
+):
+    path = tmp_path / "tcp"
+    if invalid:
+        with path.open("ab") as stream:
+            stream.write(invalid)
+    else:
+        path.write_bytes(b"")
+    assert not exited(stopped_owner)
+
+
+def test_missing_or_oversize_table_prevents_release(
+    tmp_path, stopped_owner, monkeypatch
+):
+    path = tmp_path / "tcp6"
+    monkeypatch.setattr(owner_source, "MAX_TCP_TABLE_BYTES", path.stat().st_size)
+    assert exited(stopped_owner)
+    with path.open("a") as stream:
+        address = "0" * 32
+        stream.write(f"0: {address}:1F90 {address}:0000 01 0:0 0:0 0 0 0 0\n")
+    assert not exited(stopped_owner)
+    path.unlink()
+    assert not exited(stopped_owner)
+
+
+def test_exit_requires_valid_header_and_endpoint_port(tmp_path, stopped_owner):
+    assert not exited({**stopped_owner, "endpoint": "http://127.0.0.1"})
+    (tmp_path / "tcp").write_text("invalid table header\n")
+    assert not exited(stopped_owner)

@@ -76,6 +76,21 @@ def caller_id(record: dict) -> str:
         software,
     )
     identity = [source, record.get("reported_name", ""), software_identity.casefold()]
+    workload = record.get("workload") or {}
+    # Keep policy, ports and process restarts out of conversation identity.
+    # A renamed job keeps its ID. An unlabelled service still gets its own row.
+    job = workload.get("job_id") or workload.get("job_name")
+    owner = workload.get("service") or workload.get("process")
+    details = [
+        workload.get("profile"),
+        workload.get("platform"),
+        workload.get("session_id"),
+        workload.get("conversation_id") if not workload.get("session_id") else None,
+        job,
+        owner,
+    ]
+    if any(details):
+        identity.extend(details)
     return hashlib.sha256(json.dumps(identity).encode()).hexdigest()[:24]
 
 

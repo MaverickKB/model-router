@@ -597,7 +597,7 @@ export function App() {
             </section>
           )}
           {tab === "Traffic" && (
-            <TrafficView events={state.events} engines={state.engines} />
+            <TrafficView events={state.events} engines={state.engines} onSelect={setJob} />
           )}
           {tab === "Network" && (
             <NetworkView
@@ -617,6 +617,7 @@ export function App() {
           )}
           {tab === "Routes" && (
             <RoutesView
+              serverTime={state.server_time}
               callers={state.observed_callers}
               topology={state.route_map}
               jobs={state.events}
@@ -725,7 +726,12 @@ export function App() {
           onManage={() => selectTab("Callers")}
         />
       )}
-      {job && <JobDialog job={job} onClose={() => setJob(null)} />}
+      {job && (
+        <JobDialog
+          job={state.events.find((event) => event.id === job.id) || job}
+          onClose={() => setJob(null)}
+        />
+      )}
     </div>
   );
 }

@@ -90,7 +90,7 @@ async def test_repeating_stream_is_stopped_and_marked_watchdog(tmp_path):
 
     @upstream.get("/v1/models")
     async def models():
-        return {"data": [{"id": "DeepSeek-V4.1-Flash-1017"}]}
+        return {"data": [{"id": "fixture-model"}]}
 
     @upstream.post("/v1/chat/completions")
     async def completion():

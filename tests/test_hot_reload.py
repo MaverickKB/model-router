@@ -1,0 +1,99 @@
+"""Exercise listener inheritance with a real router and an isolated streaming engine."""
+
+import os
+import signal
+import socket
+import subprocess
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import httpx
+import pytest
+
+from gateway.schema import Client, Configuration, Engine, Route
+from gateway.store import Store
+
+
+def wait_for_generation(http, process, previous=None):
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        assert process.poll() is None
+        try:
+            result = http.get("/api/v1/reload").raise_for_status().json()
+            if result["generation"] != previous:
+                return result["generation"]
+        except httpx.TransportError:
+            if previous:
+                raise
+        time.sleep(0.1)
+    pytest.fail("Router generation did not change")
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX listener handoff")
+def test_reload_during_stream(tmp_path):
+    release = threading.Event()
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(b'{"data":[{"id":"fixture"}]}')
+
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            self.wfile.write(b'data: {"choices":[{"delta":{"content":"first"}}]}\n\n')
+            release.wait(15)
+            self.wfile.write(b'data: {"choices":[{"delta":{"content":"last"}}]}\n\ndata: [DONE]\n\n')
+
+    backend = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    engine = Engine(name="Test", base_url=f"http://127.0.0.1:{backend.server_port}/v1")
+    caller = Client(name="Test")
+    store = Store(str(tmp_path))
+    store.save(Configuration(engines=[engine], clients=[caller], routes=[Route(name="auto")]))
+    key = store.issue_key(caller.id)
+    store.db.close()
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    url = f"http://127.0.0.1:{port}"
+    env = dict(os.environ, MODEL_ROUTER_STATE=str(tmp_path), MODEL_ROUTER_DISCOVERY_WORKER="external")
+    threading.Thread(target=backend.serve_forever, daemon=True).start()
+    process = subprocess.Popen([sys.executable, "-m", "gateway.serve", "--port", str(port)], env=env)
+    try:
+        with httpx.Client(base_url=url, timeout=15, trust_env=False) as http:
+            first = wait_for_generation(http, process)
+            assert http.post("/api/v1/reload").status_code == 403
+            payload = {"model": "auto", "messages": [], "stream": True}
+            headers = {"Authorization": "Bearer " + key}
+            with http.stream("POST", "/v1/chat/completions", headers=headers, json=payload) as response:
+                assert response.status_code == 200
+                lines = response.iter_lines()
+                assert "first" in next(lines)
+                result = http.post("/api/v1/reload", headers={"Origin": url})
+                assert result.status_code == 202
+                time.sleep(0.4)
+                assert http.get("/api/v1/reload").json() == {
+                    "enabled": True, "pending": True, "generation": first,
+                }
+                release.set()
+                tail = list(lines)
+                assert sum("last" in line for line in tail) == 1
+                assert tail.count("data: [DONE]") == 1
+            second = wait_for_generation(http, process, first)
+            process.send_signal(signal.SIGHUP)
+            wait_for_generation(http, process, second)
+            rows = http.get("/api/v1/state").json()["events"]
+            assert len(rows) == 1
+            assert rows[0]["status"] == "completed"
+    finally:
+        release.set()
+        process.terminate()
+        process.wait(timeout=15)
+        backend.shutdown()
+        backend.server_close()

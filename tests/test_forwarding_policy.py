@@ -15,6 +15,9 @@ async def test_retry_rechecks_current_request_authority(tmp_path, identity):
     async def upstream(request):
         if request.url.path.endswith("/models"):
             return httpx.Response(200, json={"data": [{"id": "model"}]})
+        if request.url.path == "/health":
+            return httpx.Response(404)
+        assert request.method == "POST" and request.url.path == "/v1/chat/completions"
         calls.append(request.url.host)
         if request.url.host == "primary.test":
             if identity == "key":
@@ -48,6 +51,11 @@ async def test_retry_rechecks_current_request_authority(tmp_path, identity):
         allow_network_auth=identity == "source",
         source_networks=["192.0.2.10/32"] if identity == "source" else [],
     )
+    # After revocation, allow the route lookup so the key gate itself
+    # must reject the retry. A missing policy would stop it earlier.
+    default_id = None
+    if identity in {"default", "key"}:
+        default_id = policy.id
     app.state.store.save(
         Configuration(
             engines=[
@@ -67,9 +75,7 @@ async def test_retry_rechecks_current_request_authority(tmp_path, identity):
                     require_caller_key=identity == "key",
                 )
             ],
-            security=Security(
-                anonymous_client_id=policy.id if identity == "default" else None
-            ),
+            security=Security(anonymous_client_id=default_id),
         )
     )
     key = app.state.store.issue_key(policy.id) if identity == "key" else "placeholder"
@@ -104,6 +110,9 @@ async def test_compressed_upstream_stream_is_decoded(tmp_path):
     async def upstream(request):
         if request.url.path.endswith("/models"):
             return httpx.Response(200, json={"data": [{"id": "model"}]})
+        if request.url.path == "/health":
+            return httpx.Response(404)
+        assert request.method == "POST" and request.url.path == "/v1/chat/completions"
         return httpx.Response(
             200,
             stream=CompressedStream(),
@@ -113,8 +122,13 @@ async def test_compressed_upstream_stream_is_decoded(tmp_path):
     app = create_app(
         str(tmp_path), background=False, transport=httpx.MockTransport(upstream)
     )
+    shared = Client(name="Streaming client", route_names=["auto"])
     app.state.store.save(
-        Configuration(engines=[Engine(name="API", base_url="http://provider.test/v1")])
+        Configuration(
+            engines=[Engine(name="API", base_url="http://provider.test/v1")],
+            clients=[shared],
+            security=Security(anonymous_client_id=shared.id),
+        )
     )
     await app.state.discovery.refresh()
     async with (

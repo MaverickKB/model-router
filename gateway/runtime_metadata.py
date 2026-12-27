@@ -12,6 +12,24 @@ def positive_integer(*values):
     return None
 
 
+def tensorfold_capacity(health):
+    # Other servers use max_batch_size for tokens or internal work units.
+    # Require TensorFold's resident model and live stream metrics together.
+    model = health.get("model")
+    model_ids = health.get("model_ids")
+    if not isinstance(model, str) or not model:
+        return None
+    if not isinstance(model_ids, list) or model not in model_ids:
+        return None
+    live = health.get("live")
+    if not isinstance(live, dict):
+        return None
+    for key in ("connections", "waiting", "decode_tokens_per_second", "prefill_tokens_per_second"):
+        if key not in live:
+            return None
+    return positive_integer(health.get("max_batch_size"))
+
+
 async def serving_limits(http, engine, headers):
     if engine.kind != "local" or engine.protocol != "openai":
         return {}
@@ -28,4 +46,6 @@ async def serving_limits(http, engine, headers):
         settings = settings if isinstance(settings, dict) else {}
         context = positive_integer(properties.get("n_ctx"), settings.get("n_ctx"))
         capacity = positive_integer(properties.get("total_slots"), properties.get("n_parallel"))
+    if capacity is None:
+        capacity = tensorfold_capacity(health)
     return {"context_length": context, "max_inflight": capacity}

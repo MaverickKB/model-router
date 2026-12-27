@@ -420,6 +420,8 @@ code {
 .status-dot.routing {
   background: #4fafff;
 }
+.status-dot.orphaned,
+.status-dot.interrupted,
 .status-dot.failed,
 .status-dot.denied,
 .status-dot.unavailable,
@@ -432,8 +434,9 @@ code {
   background: #d2b875;
 }
 .rail-footer {
-  font-size: 10px;
-  color: #6e6e6e;
+  font-size: 11px;
+  color: #aaa;
+  line-height: 1.5;
   display: flex;
   align-items: center;
   gap: 7px;

@@ -129,3 +129,32 @@ async def test_closing_generator_after_terminal_yield_records_completed():
     await stream.aclose()
     assert statuses == [("completed", 200)]
     assert observation.inflight == 0
+
+
+@pytest.mark.parametrize("split", [False, True])
+async def test_restart_after_partial_answer_remains_failed_even_with_done(split):
+    observation = Observation(engine_id="stream-test")
+    connection = InflightRequest(observation, failure_cooldown=1)
+    statuses = []
+    first = b'data: {"choices":[{"delta":{"content":"partial"}}]}\n\n'
+    restart = b'data: {"error":{"message":"server restarting: retry shortly","type":"server_error"}}\n\n'
+    end = b"data: [DONE]\n\n"
+
+    async def chunks():
+        if split:
+            yield restart[:13]
+            yield restart[13:]
+            yield end
+        else:
+            yield restart + end
+
+    async def finish(status, code=None):
+        statuses.append((status, code))
+
+    received = bytearray()
+    async for part in connection.relay(first, chunks(), finish, recoverable=True):
+        received.extend(part)
+    assert received.count(first) == received.count(restart) == 1
+    assert statuses == [("failed", 502)]
+    assert observation.last_success is None
+    assert observation.inflight == 0

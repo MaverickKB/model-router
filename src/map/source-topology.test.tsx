@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { CallerSource } from "../caller-sources";
 import type { CallerRoute, Job, ObservedCaller, RouteMap } from "../types";
-import { activeJobsForSource, sourceRouteAccess } from "./source-topology";
+import { currentRequests, isRequestActive } from "../request-status";
+import {
+  routeSources,
+  sourceRouteAccess,
+} from "./source-topology";
 
 const source: CallerSource = {
   key: "addr:192.0.2.10",
@@ -77,19 +81,25 @@ it("counts a request once by direct source even when policy and observation disa
     requested: "auto",
     decision: { route: "auto" },
   } as Job;
-  expect(activeJobsForSource(source, "auto", [job, job])).toHaveLength(1);
-  expect(
-    activeJobsForSource(source, "auto", [{ ...job, caller: null }]),
-  ).toHaveLength(0);
-  expect(
-    activeJobsForSource(source, "auto", [
-      { ...job, caller: { ...job.caller!, source_address: "192.0.2.11" } },
-    ]),
-  ).toHaveLength(0);
-  expect(activeJobsForSource(source, "other", [job])).toHaveLength(0);
-  expect(
-    activeJobsForSource(source, "auto", [{ ...job, status: "completed" }]),
-  ).toHaveLength(0);
+  const other = {
+    ...job,
+    id: "another",
+    caller: { ...job.caller!, source_address: "192.0.2.11" },
+  };
+  const jobs = currentRequests([
+    job,
+    job,
+    other,
+    { ...job, id: "unassigned", caller: null },
+    { ...job, id: "done", status: "completed" },
+  ]).filter((job) => isRequestActive(job.status));
+  expect(jobs).toHaveLength(3);
+  const cards = routeSources(source.callers, jobs);
+  expect(cards).toHaveLength(2);
+  expect(cards.find((card) => card.key === source.key)?.jobs).toEqual([job]);
+  expect(cards.find((card) => card.address === "192.0.2.11")?.jobs).toEqual([
+    other,
+  ]);
 });
 
 it("keeps a permitted primary model from granting the same engine's fallback path", () => {

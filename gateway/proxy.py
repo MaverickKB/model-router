@@ -27,17 +27,21 @@ from .accounts.principal import level_for
 from .discovery import DiscoveryService, Observation
 from .debug_capture import DebugBuffer
 from .identity import Identity
+from .durable import durable
 from .performance import ServedTiming
 from .routing import apply_defaults, decide
 from .schema import Client
 from .store import Store
-from .stream_protocol import CompletionMarker, StreamProgress
+from .stream_protocol import CompletionMarker, StreamOpening
 from .watchdog import Watchdog, WatchdogTrip
 
 
 # One recovery loop can reject admission thousands of times; keep recent
 # evidence only, and count every rejection separately.
 ADMISSION_REJECTIONS_KEPT = 50
+
+# Start a new event even when the upstream cut off mid-line.
+STREAM_INTERRUPTED = b'\n\nevent: error\ndata: {"error":{"message":"Upstream stream interrupted"}}\n\n'
 
 
 class ResponseTooLarge(Exception):
@@ -136,55 +140,45 @@ class InflightRequest:
 
     async def relay(self, first, iterator, finish, observe=None, recoverable=False, watchdog=None):
         terminal = CompletionMarker()
-        progress = StreamProgress()
+        opening = StreamOpening() if recoverable else None
         status, code = "cancelled", None
         try:
-            terminal.feed(first)
-            if recoverable:
-                progress.feed(first)
-            if watchdog is not None:
-                trip = watchdog.feed(first)
-                if trip is not None:
-                    raise WatchdogTrip(trip)
-            if observe is not None:
-                observe(first)
-            yield first
-            if not terminal.complete:
+            chunk = first
+            while chunk is not None:
+                if watchdog is not None:
+                    trip = watchdog.feed(chunk)
+                    if trip is not None:
+                        raise WatchdogTrip(trip)
+                if opening is not None:
+                    chunk = opening.feed(chunk)
+                    if opening.restarting:
+                        status = "recovering"
+                        raise RecoverableStreamError("server_restarting")
+                if chunk:
+                    terminal.feed(chunk)
+                    if observe is not None:
+                        observe(chunk)
+                    yield chunk
+                    if terminal.complete:
+                        break
                 if watchdog is None:
-                    async for chunk in iterator:
-                        terminal.feed(chunk)
-                        if recoverable:
-                            progress.feed(chunk)
-                        if observe is not None:
-                            observe(chunk)
-                        yield chunk
-                        if terminal.complete:
-                            break
+                    chunk = await anext(iterator, None)
                 else:
-                    while True:
-                        try:
-                            chunk = await asyncio.wait_for(
-                                anext(iterator, None),
-                                watchdog.no_progress_timeout_seconds,
-                            )
-                        except asyncio.TimeoutError:
-                            raise WatchdogTrip("no_progress") from None
-                        if chunk is None:
-                            break
-                        terminal.feed(chunk)
-                        if recoverable:
-                            progress.feed(chunk)
-                        trip = watchdog.feed(chunk)
-                        if trip is not None:
-                            raise WatchdogTrip(trip)
-                        if observe is not None:
-                            observe(chunk)
-                        yield chunk
-                        if terminal.complete:
-                            break
-            if recoverable and not terminal.complete and not progress.has_output:
-                status = "recovering"
-                raise RecoverableStreamError("IncompleteStream")
+                    try:
+                        chunk = await asyncio.wait_for(
+                            anext(iterator, None),
+                            watchdog.no_progress_timeout_seconds,
+                        )
+                    except TimeoutError:
+                        raise WatchdogTrip("no_progress") from None
+
+            if opening is not None and not terminal.complete:
+                if opening.comments_only:
+                    status = "recovering"
+                    raise RecoverableStreamError("IncompleteStream")
+                status, code = "failed", 502
+                yield STREAM_INTERRUPTED
+                return
             status, code = "completed", 200
         except WatchdogTrip as trip:
             status, code = "watchdog", None
@@ -205,15 +199,18 @@ class InflightRequest:
             status, code = "failed", 502
             self.observation.circuit_until = time.time() + self.failure_cooldown
             self.observation.circuit_reason = "transport"
-            if recoverable and not progress.has_output:
+            if opening is not None and opening.comments_only:
                 status = "recovering"
                 raise RecoverableStreamError(type(error).__name__) from error
-            yield b'event: error\ndata: {"error":{"message":"Upstream stream interrupted"}}\n\n'
+            yield STREAM_INTERRUPTED
         finally:
             # OpenAI clients close on the terminal event without waiting for
             # HTTP EOF. Preserve that outcome through disconnect and protect
             # the single history write and connection cleanup from cancellation.
-            if terminal.complete:
+            if recoverable and terminal.failed:
+                # TensorFold follows an error event with the normal terminator.
+                status, code = "failed", 502
+            elif terminal.complete:
                 status, code = "completed", 200
             if status == "completed":
                 self.observation.last_success = time.time()
@@ -292,7 +289,7 @@ class Proxy:
         # records whose tokens were spent so a report can exist before a limit.
         principal = resolve_principal(request)
         principal_window = window_start(time.time(), REPORTING_WINDOW_SECONDS)
-        await asyncio.to_thread(self.store.event, event)
+        await durable(self.store.begin_event, event)
         debug_buffer = None
         if self.debug is not None:
             asyncio.create_task(
@@ -304,21 +301,13 @@ class Proxy:
                 )
             )
 
+        terminal_saved = False
+
         async def finish(status, code=None):
+            if terminal_saved:
+                return
             if status == "recovering":
                 event.setdefault("recovering_since", time.time())
-            if debug_buffer is not None and not debug_buffer.flushed:
-                debug_buffer.flushed = True
-                body = debug_buffer.flush()
-                if self.debug is not None:
-                    await asyncio.to_thread(
-                        self.debug.capture_stream,
-                        event["id"],
-                        debug_buffer.headers,
-                        body,
-                        "text/event-stream",
-                        debug_buffer.truncated,
-                    )
             row = None
             principal_usage = None
             caller_usage_row = None
@@ -329,8 +318,6 @@ class Proxy:
             # admission ran, so an unmetered caller still appears in the report.
             usage = meter.result(status, code)
             if admission is not None and not admission.settled:
-                # Settle synchronously before the first await so a cancellation
-                # landing here can lose durability, never a slot or reservation.
                 admission.settle(usage)
                 event["account_id"] = account_id
                 event.setdefault(
@@ -347,8 +334,6 @@ class Proxy:
                     admission.window_seconds,
                     *usage.row(),
                 )
-            # finish can run again when cancellation lands during the first
-            # write, so the stored metrics always follow the final status.
             event.pop("performance", None)
             if status == "completed":
                 performance = timing.summary(usage)
@@ -361,6 +346,8 @@ class Proxy:
                     event["performance"] = performance
             if event["attempts"] and event["attempts"][-1].get("status") == "waiting":
                 event["attempts"][-1]["status"] = status
+            if event["attempts"] and event["stream"] and status == "failed" and code == 502:
+                event["attempts"][-1].update(status=status, http_status=code)
             event.update(
                 status=status,
                 elapsed_ms=round((time.monotonic() - started) * 1000),
@@ -428,7 +415,10 @@ class Proxy:
                     )
 
             def persist():
+                nonlocal terminal_saved
                 self.store.event(event)
+                # A late disconnect may run cleanup again after the commit.
+                terminal_saved = status != "recovering"
                 if row is not None:
                     self.store.record_usage(*row)
                 if principal_usage is not None:
@@ -440,7 +430,14 @@ class Proxy:
                 if key_usage_row is not None:
                     self.store.record_key_usage(*key_usage_row)
 
-            await asyncio.to_thread(persist)
+                if debug_buffer is not None and not debug_buffer.flushed and self.debug is not None:
+                    debug_buffer.flushed = True
+                    self.debug.capture_stream(
+                        event["id"], debug_buffer.headers, debug_buffer.flush(),
+                        "text/event-stream", debug_buffer.truncated,
+                    )
+
+            await durable(persist)
 
         async def refuse(decision):
             status = decision.get("status", 503)
@@ -485,15 +482,14 @@ class Proxy:
             if event["status"] != "recovering":
                 event["status"] = "recovering"
                 event.setdefault("recovering_since", time.time())
-                await asyncio.to_thread(self.store.event, event)
+                await durable(self.store.event, event)
             await asyncio.sleep(min(1, remaining))
             await self.discovery.refresh_route(payload["model"])
             return True
 
         def observe_chunk(chunk):
-            # The relay observes every chunk exactly once, the prefetched
-            # first chunk included, so each chunk is timed once. A stream
-            # delivered in a single read therefore has no generation interval.
+            # Prefill keepalives carry no tokens. A single response chunk
+            # still has no measurable generation interval.
             meter.feed(chunk)
             timing.mark_chunk()
             if debug_buffer is not None:
@@ -622,19 +618,6 @@ class Proxy:
                 body = apply_defaults(payload, optional_defaults)
                 body["model"] = candidate["model"]
                 body.pop("session_id", None)
-                if (
-                    engine.kind == "local"
-                    and engine.protocol == "openai"
-                    and candidate["model"] == "DeepSeek-V4.1-Flash-1017"
-                    and body.get("reasoning_effort") is None
-                    and "reasoning_effort" not in engine.unsupported_parameters
-                ):
-                    # The Spark harness serves this flash model with thinking on
-                    # by default, which spends the completion budget on reasoning
-                    # tokens and can loop. A silent request pins reasoning off;
-                    # an explicit caller setting is still honoured. Scoped to the
-                    # local openai chat path so System One and voice are untouched.
-                    body["reasoning_effort"] = "none"
                 for field, mapping in engine.value_mappings.items():
                     if isinstance(body.get(field), str):
                         body[field] = mapping.get(body[field], body[field])
@@ -724,7 +707,7 @@ class Proxy:
                     status="waiting",
                 )
                 try:
-                    await asyncio.to_thread(self.store.event, event)
+                    await durable(self.store.event, event)
                     req = self.http.build_request(
                         "POST",
                         engine.base_url + path,
@@ -777,7 +760,7 @@ class Proxy:
                         tier=candidate["tier"],
                         status="running",
                     )
-                    await asyncio.to_thread(self.store.event, event)
+                    await durable(self.store.event, event)
                     receipt = {
                         "x-router-engine": engine.id,
                         "x-router-model": candidate["model"],
@@ -982,13 +965,12 @@ class Proxy:
             event.update(status="cancelled", http_status=None,
                          elapsed_ms=round((time.monotonic() - request.state.router_started) * 1000))
             with CancelScope(shield=True):
-                await asyncio.to_thread(self.store.event, event)
+                await durable(self.store.event, event)
 
     async def recovering_stream(self, request, payload, client):
         pending = None
         iterator = None
         response = None
-        emitted = False
         try:
             while True:
                 pending = asyncio.create_task(self.dispatch(request, payload, client))
@@ -1019,19 +1001,10 @@ class Proxy:
                         if chunk is None:
                             return
                         yield chunk
-                        emitted = True
                 except RecoverableStreamError as error:
                     event = request.state.router_event
-                    event["attempts"][-1]["error_type"] = str(error)
-                    if emitted:
-                        # Bytes already reached the caller, so this attempt
-                        # cannot be replayed. Close with an interruption frame.
-                        event["attempts"][-1].update(status="failed", http_status=502)
-                        event.update(status="failed", http_status=502,
-                                     elapsed_ms=round((time.monotonic() - request.state.router_started) * 1000))
-                        await asyncio.to_thread(self.store.event, event)
-                        yield b'event: error\ndata: {"error":{"message":"Upstream stream interrupted"}}\n\n'
-                        return
+                    event["attempts"][-1].update(status="recovering", error_type=str(error))
+                    yield b": router waiting for serving endpoint\n\n"
                     route = next((route for route in self.store.config().routes if route.name == payload["model"]), None)
                     if not route or not route.enabled or route.recovery_seconds == 0:
                         raise
@@ -1042,7 +1015,7 @@ class Proxy:
                     if deadline is not None and time.monotonic() >= deadline:
                         event.update(status="failed", http_status=504,
                                      elapsed_ms=round((time.monotonic() - request.state.router_started) * 1000))
-                        await asyncio.to_thread(self.store.event, event)
+                        await durable(self.store.event, event)
                         yield b'data: {"error":{"message":"Serving endpoint is still recovering"}}\n\n'
                         return
                     await asyncio.sleep(1)

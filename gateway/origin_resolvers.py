@@ -32,8 +32,7 @@ def _whois(address: str) -> dict:
 def tailscale_login(address: str) -> str:
     """The tailnet account (email) that owns *address*, or "".
 
-    This is the identity Ken asked to share by: the login, not the machine name
-    and not the tag. Tagged devices have no user login, so a tagged node
+    Tagged devices have no user login, so a tagged node
     returns "" and the caller falls back to its tag or address.
     """
     hit = _LOGIN_CACHE.get(address)

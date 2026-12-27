@@ -45,6 +45,20 @@
 .map-legend .waiting i {
   border-top: 2px dashed #666;
 }
+.map-requests {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.map-requests summary {
+  cursor: pointer;
+  color: #efbb66;
+}
+.map-requests details[open] .map-jobs {
+  margin: 12px 0 0;
+}
 .map-scroll {
   overflow-x: auto;
   padding: 5px 0 20px;
@@ -135,6 +149,82 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.map-source {
+  height: auto;
+  flex-direction: column;
+  align-items: stretch;
+  overflow-wrap: anywhere;
+}
+.map-source.busy:not(.selected) {
+  border-color: #a5df0866;
+}
+.map-source .map-node-select,
+.map-request {
+  justify-content: flex-start;
+  padding: 12px;
+}
+.map-source .map-node-select {
+  flex-wrap: wrap;
+}
+.map-source .map-node-select > span:first-of-type {
+  flex: 1 1 110px;
+}
+.map-source strong,
+.map-source small {
+  display: block;
+  white-space: normal;
+  overflow: visible;
+  line-height: 1.45;
+}
+.map-address {
+  display: inline-block;
+  margin-left: 5px;
+  font-size: 11px;
+  font-weight: 400;
+  color: #a4abb0;
+}
+.map-request {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  border-top: 1px solid #ffffff14;
+  text-align: left;
+  align-items: baseline;
+}
+.map-request:last-child {
+  border-radius: 0 0 9px 9px;
+}
+.map-request strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+.map-request small {
+  margin-top: 3px;
+  color: #b4babf;
+  font-size: 11px;
+}
+.map-request-count {
+  margin-left: auto;
+  color: #c5cdd0;
+  font-size: 11px;
+  flex-shrink: 0;
+}
+.map-progress {
+  min-width: 48px;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+.map-status {
+  font-size: 11px;
+  font-weight: 600;
+  color: #efbb66;
+}
+.map-status.running {
+  color: #b1e737;
+}
+.map-status.routing {
+  color: #82c5fc;
+}
 .map-node .icon-button {
   flex-shrink: 0;
   width: 24px;
@@ -168,7 +258,11 @@
   opacity: 1;
 }
 .map-edge text {
-  fill: #ddd;
+  paint-order: stroke;
+  stroke: #111;
+  stroke-width: 4px;
+  stroke-linejoin: round;
+  fill: #eee;
   font-size: 10px;
 }
 .map-empty {

@@ -1,3 +1,4 @@
+import { workloadLabel } from "./workload";
 import { sourceFriendlyName, sourceAgentLabel } from "./source-display";
 import { Fragment } from "react";
 import type { ObservedCaller, Client } from "./types";
@@ -71,8 +72,8 @@ export function callerDisplayName(
   caller: ObservedCaller,
   clients: Client[] = [],
 ) {
-  // Account callers are named by the router from the account and key, even
-  // when the transport is a generic library.
+  if (caller.workload) return workloadLabel(caller);
+  // Older records may have only the account and key.
   if (
     (caller.identity_basis === "operator_test" ||
       caller.identity_quality === "policy_key" ||
@@ -111,6 +112,40 @@ export function identityExplanation(caller: ObservedCaller) {
   }
 }
 
+export function WorkloadDetails({ caller }: { caller: ObservedCaller }) {
+  if (caller.identity_basis === "operator_test") return null;
+  const work = caller.workload;
+  if (!work && !caller.reported_name) {
+    return <p className="hint">Unknown agent. No caller label or process evidence recorded.</p>;
+  }
+  const fields = [
+    ["Reported app", caller.reported_name],
+    ["Reported profile", work?.profile],
+    ["Reported platform", work?.platform],
+    ["Reported job", work?.job_name],
+    ["Reported job ID", work?.job_id],
+    ["Reported session", work?.session_id],
+    ["Reported conversation", work?.conversation_id],
+    ["Reported PID", work?.pid],
+    ["Observed service", work?.service],
+    ["Observed process", work?.process],
+    ["Observed PID", work?.observed_pid],
+  ];
+  return (
+    <dl className="workload-details">
+      {fields.map(([label, value]) => {
+        if (!value) return null;
+        return (
+          <Fragment key={label}>
+            <dt>{label}</dt>
+            <dd><code>{value}</code></dd>
+          </Fragment>
+        );
+      })}
+    </dl>
+  );
+}
+
 export function CallerIdentity({
   caller,
   policy,
@@ -123,7 +158,7 @@ export function CallerIdentity({
   const quality = caller.identity_quality || "transport_only";
   const hints = Object.entries(caller.identity_hints || {}).filter(
     ([key, value]) =>
-      Boolean(value) && key !== "router_caller" && key !== "client_name",
+      Boolean(value) && Object.hasOwn(HINT_LABELS, key),
   );
   return (
     <section
@@ -132,6 +167,7 @@ export function CallerIdentity({
     >
       {showHeading && <h3>{callerDisplayName(caller)}</h3>}
       <p>{identityExplanation(caller)}</p>
+      {caller.workload && <WorkloadDetails caller={caller} />}
       <dl>
         <dt>Last observed identity</dt>
         <dd>
@@ -159,7 +195,7 @@ export function CallerIdentity({
             <dd>{caller.client_arch}</dd>
           </>
         )}
-        {caller.reported_name && (
+        {!caller.workload && caller.reported_name && (
           <>
             <dt>Reported name</dt>
             <dd>
@@ -170,6 +206,7 @@ export function CallerIdentity({
             </dd>
           </>
         )}
+        {caller.account_id && <><dt>Account</dt><dd>{caller.name}</dd></>}
         <dt>Policy identified by the request</dt>
         <dd>
           {caller.account_id
@@ -264,6 +301,8 @@ export function sourceEvidenceLabel(callers: ObservedCaller[]): string {
   if (!sourceAgentLabel(callers)) labels.add("No agent identity reported");
   for (const caller of callers) {
     if (caller.client_family) labels.add(caller.client_family);
+    if (caller.workload?.observed_pid) labels.add("Observed process");
+    if (caller.workload && caller.identity_quality === "transport_only") continue;
     labels.add(QUALITY_LABELS[caller.identity_quality || "transport_only"]);
   }
   return [...labels].join(" · ");

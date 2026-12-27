@@ -47,6 +47,10 @@ class Fleet:
     async def handle(self, request):
         if request.url.path.endswith("/models"):
             return httpx.Response(200, json={"data": [{"id": "local-model"}]})
+        if request.method == "GET" and request.url.path == "/health":
+            return httpx.Response(404)
+        assert request.method == "POST"
+        assert request.url.path == "/v1/chat/completions"
         self.calls += 1
         body = json.loads(request.content)
         return httpx.Response(

@@ -298,7 +298,7 @@ def observe(store, address, name="Unidentified caller", login="", hostname="",
 
 
 def test_friendly_login_only_names_a_person():
-    assert friendly_login("ken@example.com") == "ken"
+    assert friendly_login("alex@example.com") == "alex"
     assert friendly_login("tagged-devices") == ""
     assert friendly_login("") == ""
 
@@ -329,42 +329,42 @@ def test_a_tailnet_login_groups_that_persons_devices(tmp_path):
     now = time.time()
     today = window_start(now, REPORTING_WINDOW_SECONDS)
     for address in ("100.101.1.1", "100.101.1.2"):
-        observe(store, address, login="ken@example.com")
+        observe(store, address, login="alex@example.com")
         store.record_caller_usage(
-            "addr:" + address, address, "ken@example.com", today,
+            "addr:" + address, address, "alex@example.com", today,
             REPORTING_WINDOW_SECONDS, 10, 1, 0,
         )
     report = caller_report(store, Configuration(), now)
     assert len(report["callers"]) == 1
     row = report["callers"][0]
-    assert row["name"] == "ken"
+    assert row["name"] == "alex"
     assert row["basis"] == "login"
-    assert row["logins"] == ["ken@example.com"]
+    assert row["logins"] == ["alex@example.com"]
 
 
 def test_an_account_key_groups_under_the_account_name(tmp_path):
     store = Store(str(tmp_path))
-    level = AccountLevel(name="Jarvis")
+    level = AccountLevel(name="Workstation")
     store.save(Configuration(account_levels=[level]))
     now = time.time()
     today = window_start(now, REPORTING_WINDOW_SECONDS)
-    account = store.create_account("jarvis", "Jarvis", level.id)
-    observe(store, "127.0.0.1", name="Jarvis · jarvis-local",
+    account = store.create_account("workstation", "Workstation", level.id)
+    observe(store, "127.0.0.1", name="Workstation · workstation-local",
             account_id=account["id"])
     store.record_caller_usage(
-        "addr:127.0.0.1", "Jarvis · jarvis-local", "", today,
+        "addr:127.0.0.1", "Workstation · workstation-local", "", today,
         REPORTING_WINDOW_SECONDS, 10, 1, 0,
     )
     store.record_principal_usage(
-        "account:" + account["id"], "account", "Jarvis · jarvis-local", "",
+        "account:" + account["id"], "account", "Workstation · workstation-local", "",
         today, REPORTING_WINDOW_SECONDS, 10, 1, 0,
     )
     report = caller_report(store, Configuration(), now)
     assert len(report["callers"]) == 1
     row = report["callers"][0]
-    assert row["name"] == "Jarvis"
+    assert row["name"] == "Workstation"
     assert row["basis"] == "account"
-    assert row["id"] == "name:jarvis"
+    assert row["id"] == "name:workstation"
     assert row["account_ranges"]["day"]["total_tokens"] == 11
 
 
@@ -409,12 +409,12 @@ def test_a_fallback_row_with_a_person_login_groups_by_login(tmp_path):
     now = time.time()
     today = window_start(now, REPORTING_WINDOW_SECONDS)
     store.record_caller_usage(
-        "addr:192.0.2.41", "192.0.2.41", "ken@example.com", today,
+        "addr:192.0.2.41", "192.0.2.41", "alex@example.com", today,
         REPORTING_WINDOW_SECONDS, 10, 1, 0,
     )
     report = caller_report(store, Configuration(), now)
     assert len(report["callers"]) == 1
     row = report["callers"][0]
-    assert row["id"] == "login:ken@example.com"
+    assert row["id"] == "login:alex@example.com"
     assert row["basis"] == "login"
     assert row["account_ranges"] is None

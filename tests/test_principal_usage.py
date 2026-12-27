@@ -1,6 +1,6 @@
 """Token accounting per principal, with no account required.
 
-Ken, 2026-10-19: track by account/origin, keep free paths open, count tokens.
+Track by account/origin, keep free paths open, count tokens.
 
 These tests prove the counting side. Enforcement is untouched, so every case
 here uses a router with accounts disabled -- the live shape.

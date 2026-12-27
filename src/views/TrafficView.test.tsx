@@ -1,3 +1,4 @@
+import userEvent from "@testing-library/user-event";
 import { render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import type { Job } from "../types";
@@ -38,7 +39,7 @@ const job: Job = {
 
 it("shows completion tokens from performance when no usage block exists", () => {
   stubFetch();
-  render(<TrafficView events={[job]} engines={[]} />);
+  render(<TrafficView events={[job]} engines={[]} onSelect={vi.fn()} />);
   expect(screen.getByText("321 out")).toBeInTheDocument();
 });
 
@@ -57,6 +58,7 @@ it("shows prompt plus completion when a usage block exists", () => {
         },
       ]}
       engines={[]}
+      onSelect={vi.fn()}
     />,
   );
   expect(screen.getByText("1,540")).toBeInTheDocument();
@@ -77,6 +79,7 @@ it("marks an estimated usage total", () => {
         },
       ]}
       engines={[]}
+      onSelect={vi.fn()}
     />,
   );
   expect(screen.getByText("≈ 1,540")).toBeInTheDocument();
@@ -97,7 +100,86 @@ it("marks token counts that are estimates", () => {
         },
       ]}
       engines={[]}
+      onSelect={vi.fn()}
     />,
   );
   expect(screen.getByText("≈ 40 out")).toBeInTheDocument();
+});
+
+it("shows native outcomes without routing attempts", () => {
+  stubFetch();
+  const native: Job = {
+    id: "native",
+    ts: 1700000000,
+    protocol: "jevos_native",
+    model: "example",
+    status: "failed",
+    code: "native_job_uncertain",
+  };
+  render(<TrafficView events={[job, native]} engines={[]} onSelect={vi.fn()} />);
+  expect(screen.getByText("native_job_uncertain")).toBeInTheDocument();
+});
+
+it("finds automation and session metadata and opens the exact caller without indexing hints", async () => {
+  stubFetch();
+  const onSelect = vi.fn();
+  const cron: Job = {
+    ...job,
+    caller: {
+      id: "client",
+      name: "Shared account",
+      account_id: "shared",
+      policy_id: null,
+      source_address: "192.0.2.1",
+      source_label: "Studio",
+      software: "OpenAI/Python",
+      reported_name: "Hermes",
+      identity_basis: "account_key",
+      identity_hints: { private: "unexpected-value" },
+      last_seen: job.ts,
+      last_path: "/v1/chat/completions",
+      workload: {
+        profile: "writer",
+        platform: "cron",
+        job_name: "Nightly report",
+        job_id: "job-0214",
+        session_id: "cron_0214_20261217_015930",
+        service: "scheduler.service",
+        observed_pid: "32152",
+      },
+    },
+  };
+  render(<TrafficView events={[cron]} engines={[]} onSelect={onSelect} />);
+  const user = userEvent.setup();
+  const search = screen.getByRole("textbox", { name: "Search traffic" });
+  for (const query of ["studio", "writer", "job-0214", "scheduler.service", "32152", "cron_0214_20261217_015930"]) {
+    await user.clear(search);
+    await user.type(search, query);
+    expect(screen.getByRole("button", { name: /Nightly report/ })).toBeVisible();
+  }
+  await user.click(screen.getByRole("button", { name: /Nightly report/ }));
+  expect(onSelect).toHaveBeenCalledWith(cron);
+  await user.clear(search);
+  await user.type(search, "unexpected-value");
+  expect(screen.getByText("No requests match this filter.")).toBeVisible();
+});
+
+it("filters router phases and keeps orphaned requests out of active traffic", async () => {
+  stubFetch();
+  const events = ["orphaned", "waiting", "recovering", "routing", "running"].map(
+    (status) => ({ ...job, id: status, status }),
+  );
+  events.push({ ...events[0], status: "running" });
+  render(<TrafficView events={events} engines={[]} onSelect={vi.fn()} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Active" }));
+  expect(screen.queryByText("orphaned")).not.toBeInTheDocument();
+  expect(screen.getAllByRole("row")).toHaveLength(5);
+  for (const filter of ["Running", "Waiting", "Recovering", "Routing", "Orphaned"]) {
+    await user.click(screen.getByRole("button", { name: filter }));
+    expect(screen.getByText(filter.toLowerCase())).toBeVisible();
+    expect(screen.getAllByRole("row")).toHaveLength(2);
+  }
+  await user.click(screen.getByRole("button", { name: "Errors" }));
+  expect(screen.getByText("orphaned")).toBeVisible();
 });

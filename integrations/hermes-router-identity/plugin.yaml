@@ -1,0 +1,6 @@
+name: hermes-router-identity
+label: Model Router caller identity
+version: 1.0.0
+manifest_version: 2
+kind: standalone
+description: Adds session and automation details to requests for configured Model Router origins.

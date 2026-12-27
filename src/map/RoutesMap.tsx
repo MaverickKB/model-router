@@ -1,5 +1,5 @@
-import { sourceAgentLabel } from "../source-display";
-import { sourceEvidenceLabel } from "../caller-identity";
+import { agentName, workloadDetails, workloadLabel } from "../workload";
+import { useMapLayout } from "./useMapLayout";
 import {
   Cloud,
   Cpu,
@@ -12,13 +12,11 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { Dialog } from "../components";
 import { sourceTimeLabel, sourceAgeLabel } from "../source-time";
-import { isRequestActive } from "../request-status";
 import {
   callerClientLabel,
-  callerDisplayName,
   PermissionPolicyIdentity,
 } from "../caller-identity";
-import { CallerSourceDetails, groupCallerSources } from "../caller-sources";
+import { CallerSourceDetails } from "../caller-sources";
 import { engineHost } from "../engine-addresses";
 import type {
   Client,
@@ -31,7 +29,11 @@ import type {
   RouteMap,
 } from "../types";
 import { linkPolicy, type MapLink } from "./links";
-import { activeJobsForSource, sourceRouteAccess } from "./source-topology";
+import { activeLabels, currentRequests, isRequestActive } from "../request-status";
+import {
+  routeSources,
+  sourceRouteAccess,
+} from "./source-topology";
 import "./map.css";
 
 type Selection = {
@@ -53,6 +55,7 @@ type Props = {
   engines: EngineView[];
   topology?: RouteMap;
   jobs: Job[];
+  serverTime?: number;
   save: (config: Config) => Promise<Config>;
   editCaller: (caller: Client) => void;
   editRoute: (route: Route) => void;
@@ -60,12 +63,31 @@ type Props = {
   inspectJob: (job: Job) => void;
 };
 
+// Keep typical desktop session IDs readable. Shorten opaque tokens only
+// when their suffix still distinguishes them on this card.
+function requestDetails(caller: ObservedCaller, jobs: Job[]) {
+  const id = caller.workload?.session_id || caller.workload?.conversation_id;
+  if (id && id.length > 28) {
+    const suffix = id.slice(-8);
+    for (const job of jobs) {
+      const work = job.caller?.workload;
+      const other = work?.session_id || work?.conversation_id;
+      if (other && other !== id && other.endsWith(suffix)) {
+        return workloadDetails(caller, "full");
+      }
+    }
+    return workloadDetails(caller, "short");
+  }
+  return workloadDetails(caller, "full");
+}
+
 export function RoutesMap({
   config,
   callers = [],
   engines,
   topology,
   jobs,
+  serverTime,
   save,
   editCaller,
   editRoute,
@@ -95,14 +117,12 @@ export function RoutesMap({
     graphRef.current?.focus({ preventScroll: true });
     graphRef.current?.scrollIntoView?.({ block: "start" });
   };
-  const active = [
-    ...new Map(
-      jobs
-        .filter((job) => isRequestActive(job.status))
-        .map((job) => [job.id, job]),
-    ).values(),
-  ];
-  const sources = groupCallerSources(callers, config.clients);
+  const requests = currentRequests(jobs);
+  const active = requests.filter((job) => isRequestActive(job.status));
+  const orphaned = requests.filter((job) => job.status === "orphaned");
+  const sources = routeSources(callers, active);
+  const sourceOrder = JSON.stringify(sources.map((source) => source.key));
+  const { centers, height } = useMapLayout(graphRef, sourceOrder);
   const sourceId = (source: { key: string }) => `source:${source.key}`;
   const selectedSource =
     selected?.kind === "source"
@@ -125,9 +145,6 @@ export function RoutesMap({
         )
       : undefined;
   const y = (index: number) => 50 + index * 128 + 54;
-  const height =
-    50 +
-    Math.max(sources.length, config.routes.length, engines.length, 1) * 128;
   const pick = (next: Selection) => {
     setError("");
     if (selectedPolicy && next.kind === "route") {
@@ -174,17 +191,20 @@ export function RoutesMap({
         topology,
         selected?.kind === "engine" ? selected.id : undefined,
       );
-      if (!access.edges.length) return;
+      const routeJobs = source.jobs.filter(
+        (job) => (job.decision?.route || job.requested) === route.name,
+      );
+      if (!access.edges.length && !routeJobs.length) return;
       edges.push({
         id: `${sourceId(source)}-${route.id}`,
-        from: y(sourceIndex),
+        from: centers[sourceIndex] ?? y(sourceIndex),
         to: y(routeIndex),
         x: 280,
         xx: 360,
         state: access.state,
         backup: false,
         title: `${source.displayName || "Source address unavailable"} → ${route.name}: ${accessLabel(access.state)} · ${access.allowed} of ${access.total} client records have an eligible destination`,
-        jobs: activeJobsForSource(source, route.name, active),
+        jobs: routeJobs,
         dim:
           !!selected &&
           (selected.kind === "source"
@@ -215,13 +235,7 @@ export function RoutesMap({
           edge.tier,
         )
       : undefined;
-    const routeJobs = selectedSource
-      ? activeJobsForSource(
-          selectedSource,
-          config.routes[routeIndex].name,
-          active,
-        )
-      : active;
+    const routeJobs = selectedSource ? selectedSource.jobs : active;
     const state = edge.ready ? access?.state || "ready" : "blocked";
     edges.push({
       id: `${edge.route_id}-${edge.engine_id}-${edge.tier}`,
@@ -235,7 +249,7 @@ export function RoutesMap({
       jobs: routeJobs.filter(
         (job) =>
           job.engine_id === edge.engine_id &&
-          (job.decision.route || job.requested) ===
+          (job.decision?.route || job.requested) ===
             config.routes[routeIndex].name &&
           job.tier === edge.tier,
       ),
@@ -251,14 +265,15 @@ export function RoutesMap({
               : false),
     });
   }
+  // Paint live paths and their counts over the background access graph.
+  edges.sort((a, b) => a.jobs.length - b.jobs.length);
   const node = (
     value: Selection,
     name: string,
-    detail: React.ReactNode,
+    detail: string,
     icon: React.ReactNode,
     edit?: () => void,
     disabled = false,
-    tooltip?: string,
   ) => (
     <div
       key={value.id}
@@ -269,9 +284,7 @@ export function RoutesMap({
         onClick={() => pick(value)}
         aria-pressed={selected?.id === value.id && selected.kind === value.kind}
         aria-label={`Select ${value.kind === "policy" ? "permission policy" : value.kind} ${name}`}
-        title={
-          tooltip || (typeof detail === "string" ? `${name} · ${detail}` : name)
-        }
+        title={`${name} · ${detail}`}
       >
         {icon}
         <span>
@@ -302,7 +315,7 @@ export function RoutesMap({
       <div className="map-intro">
         <div>
           <h2>Live routes</h2>
-          <p>Select a source to inspect its clients and route access.</p>
+          <p>Select a live request for details or a host for route access.</p>
         </div>
         {selected && (
           <button
@@ -335,11 +348,28 @@ export function RoutesMap({
           Unavailable or unknown
         </span>
       </div>
+      <div className="map-requests">
+        <span aria-label="Router requests">
+          {activeLabels(active).join(" · ") || "No active requests"}
+        </span>
+        {orphaned.length > 0 && (
+          <details>
+            <summary>{orphaned.length} orphaned in history</summary>
+            <div className="map-jobs" aria-label="Orphaned requests">
+              {orphaned.map((job) => (
+                <button key={job.id} onClick={() => inspectJob(job)}>
+                  {job.id.slice(0, 8)} · {sourceTimeLabel(job.ts)} ·{" "}
+                  {job.caller ? workloadLabel(job.caller) : job.requested}
+                </button>
+              ))}
+            </div>
+          </details>
+        )}
+      </div>
       {!topology && <p role="status">Waiting for the current routing map.</p>}
       <div className="map-scroll">
         <div
           className="route-map-board"
-          style={{ height }}
           ref={graphRef}
           tabIndex={-1}
           role="group"
@@ -360,15 +390,16 @@ export function RoutesMap({
                 <path
                   d={`M${edge.x},${edge.from} C${edge.x + 40},${edge.from} ${edge.xx - 40},${edge.to} ${edge.xx},${edge.to}`}
                 />
-                {edge.jobs.length > 0 && (
+                {activeLabels(edge.jobs).map((label, index) => (
                   <text
+                    key={label}
                     x={(edge.x + edge.xx) / 2}
-                    y={(edge.from + edge.to) / 2 - 8}
+                    y={(edge.from + edge.to) / 2 - 8 + index * 14}
                     textAnchor="middle"
                   >
-                    {edge.jobs.length} active
+                    {label}
                   </text>
-                )}
+                ))}
               </g>
             ))}
           </svg>
@@ -376,35 +407,81 @@ export function RoutesMap({
             <h3>
               Sources <small>{sources.length}</small>
             </h3>
-            {sources.map((source) =>
-              node(
-                { kind: "source", id: sourceId(source) },
-                [
-                  source.displayName || "Source address unavailable",
-                  sourceAgentLabel(source.callers),
-                ]
-                  .filter(
-                    (name, index, names) =>
-                      Boolean(name) && names.indexOf(name) === index,
-                  )
-                  .join(" · "),
-                <>
-                  <b title={sourceTimeLabel(source.lastSeen)}>
-                    Last seen {sourceAgeLabel(source.lastSeen)}
-                  </b>
-                  <br />
-                  {source.addresses.join(", ")}
-                  {source.displayName === source.address &&
-                    " · Unrecognized source"}
-                  <br />
-                  {sourceEvidenceLabel(source.callers)}
-                </>,
-                <Monitor size={18} />,
-                undefined,
-                false,
-                `${source.addresses.join(", ")} · ${sourceEvidenceLabel(source.callers)} · Last seen ${sourceTimeLabel(source.lastSeen)}`,
-              ),
-            )}
+            {sources.map((source) => {
+              const id = sourceId(source);
+              const busy = source.jobs.length > 0;
+              const address =
+                source.address !== source.displayName ? source.address : "";
+              return (
+                <div
+                  key={id}
+                  className={`map-node map-source ${busy ? "busy" : ""} ${inspectedSourceId === id ? "selected" : ""}`}
+                >
+                  <button
+                    className="map-node-select"
+                    aria-pressed={inspectedSourceId === id}
+                    aria-label={`Select source ${source.displayName}`}
+                    onClick={() => pick({ kind: "source", id })}
+                  >
+                    <Monitor size={16} />
+                    <span>
+                      <strong>
+                        {source.displayName}{" "}
+                        {address && (
+                          <span className="map-address">{address}</span>
+                        )}
+                      </strong>
+                      {!busy && (
+                        <small title={sourceTimeLabel(source.lastSeen)}>
+                          <b>Idle</b> · Last seen{" "}
+                          {sourceAgeLabel(source.lastSeen)}
+                        </small>
+                      )}
+                    </span>
+                    {source.jobs.length > 1 && (
+                      <span className="map-request-count">
+                        {source.jobs.length} requests
+                      </span>
+                    )}
+                  </button>
+                  {source.jobs.map((job) => {
+                    if (!job.caller) return null;
+                    const details = requestDetails(job.caller, source.jobs);
+                    const status =
+                      job.status[0].toUpperCase() + job.status.slice(1);
+                    const elapsed =
+                      serverTime && serverTime >= job.ts
+                        ? Math.floor(serverTime - job.ts)
+                        : null;
+                    return (
+                      <button
+                        key={job.id}
+                        className="map-request"
+                        title={workloadLabel(job.caller, "full")}
+                        onClick={() => inspectJob(job)}
+                      >
+                        <span className="map-progress">
+                          <span className={`map-status ${job.status}`}>
+                            {status}
+                          </span>
+                          {elapsed !== null && (
+                            <small title="Time since request started">
+                              {elapsed}s
+                            </small>
+                          )}
+                        </span>
+                        <span>
+                          <strong>
+                            {agentName(job.caller) || "Unknown agent"}
+                          </strong>
+                          {details && <small>{details}</small>}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              );
+            })}
             {!sources.length && (
               <p className="map-empty">
                 Sources appear here when they make a request.
@@ -461,10 +538,12 @@ export function RoutesMap({
         <div className="map-jobs" aria-label="Active requests">
           {active.map((job) => (
             <button key={job.id} onClick={() => inspectJob(job)}>
-              {job.caller
-                ? callerDisplayName(job.caller, config.clients)
-                : "Source not recorded"}{" "}
-              → {job.decision.route || job.requested} →{" "}
+              <span className={`map-status ${job.status}`}>{job.status}</span>
+              {job.caller && (
+                <>{job.caller.source_label || job.caller.source_address} · </>
+              )}
+              {job.caller ? workloadLabel(job.caller) : "Source not recorded"} →{" "}
+              {job.decision?.route || job.requested} →{" "}
               {job.engine || "Selecting"}
             </button>
           ))}
@@ -508,8 +587,9 @@ export function RoutesMap({
                         const edge = access.edges.find(
                           (entry) => entry.caller_id === caller.id,
                         );
-                        const label =
-                          caller.reported_name || callerClientLabel(caller);
+                        const label = caller.workload
+                          ? workloadLabel(caller)
+                          : caller.reported_name || callerClientLabel(caller);
                         const state = edge
                           ? edge.ready_engines.length
                             ? "ready"
@@ -642,7 +722,9 @@ export function RoutesMap({
                 <p key={caller.id}>
                   <strong>
                     {caller.source_address || "Source address unavailable"} ·{" "}
-                    {callerClientLabel(caller)}
+                    {caller.workload
+                      ? workloadLabel(caller)
+                      : callerClientLabel(caller)}
                   </strong>
                   {topology?.caller_routes
                     .filter((edge) => edge.caller_id === caller.id)

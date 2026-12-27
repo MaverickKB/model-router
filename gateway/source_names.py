@@ -60,7 +60,7 @@ def tailnet_names(runner=run) -> dict[str, str]:
     """IPv4 address -> node name for every peer on this tailnet, in one call.
 
     The node's DNS name is preferred because it is a hostname by construction and
-    survives validation; a display name like "Kenneth's MacBook Pro" is not one.
+    survives validation; a display name like "Demo User's Laptop" is not one.
     """
     output = runner([TAILSCALE_BIN, "status", "--json"])
     if not output:

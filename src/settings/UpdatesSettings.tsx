@@ -1,3 +1,4 @@
+import { HotReload } from "./HotReload";
 import { useEffect, useState } from "react";
 import { api, post } from "../api";
 import { Switch } from "../components";
@@ -108,6 +109,7 @@ export function UpdatesSettings({
         </button>
       </div>
       {error && <p className="error">{error}</p>}
+      <HotReload busy={busy !== ""} />
     </section>
   );
 }

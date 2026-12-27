@@ -1,4 +1,5 @@
 import json
+import time
 
 import httpx
 import pytest
@@ -20,7 +21,7 @@ def write_policy(tmp_path, monkeypatch, **extra):
               "allowed_routes": ["auto"], "maintenance_flag": str(flag),
               "allowed_paths": ["/v1/chat/completions", "/v1/completions",
                                 "/chat/completions", "/completions", "/v1/models"],
-              "strip_prefixes": ["dream_"], "strip_keys": ["capture", "eval"], **extra}
+              "strip_prefixes": ["trace_"], "strip_keys": ["capture", "eval"], **extra}
     policy.write_text(json.dumps({"origins": [origin], "tag_resolver": None}))
     monkeypatch.setenv("MODEL_ROUTER_ORIGIN_POLICY", str(policy))
     monkeypatch.setenv("MODEL_ROUTER_MAINTENANCE_FLAG", str(tmp_path / "global.flag"))
@@ -74,14 +75,14 @@ async def test_private_origin_strips_capture_metadata_and_marks_header(tmp_path,
     seen = []
     app = make_app(tmp_path, seen, shared_access=True)
     r = await post(app, PRIVATE_IP, body(
-        metadata={"dream_capture": {"tag": "glm-terminal-v1", "request_id": "r1"},
+        metadata={"trace_capture": {"tag": "sample-v1", "request_id": "r1"},
                   "eval_run": "e", "capture": 1, "keep": "yes"},
-        dream_mode=True, capture=True, eval=True))
+        trace_mode=True, capture=True, eval=True))
     assert r.status_code == 200
     sent = seen[0]
     assert sent["headers"][PRIVATE_HEADER.lower()] == "1"
     assert sent["body"]["metadata"] == {"keep": "yes"}
-    for k in ("dream_mode", "capture", "eval"):
+    for k in ("trace_mode", "capture", "eval"):
         assert k not in sent["body"]
 
 
@@ -91,7 +92,7 @@ async def test_other_origins_unchanged(tmp_path, monkeypatch, shared_access):
     write_policy(tmp_path, monkeypatch)
     seen = []
     app = make_app(tmp_path, seen, shared_access=shared_access)
-    md = {"dream_capture": {"tag": "glm-terminal-v1", "request_id": "r1"}}
+    md = {"trace_capture": {"tag": "sample-v1", "request_id": "r1"}}
     r = await post(app, OTHER_IP, body(metadata=md))
     assert PRIVATE_HEADER.lower() not in r.headers
     if shared_access:
@@ -178,17 +179,23 @@ async def test_gate_toggles_live_without_restart(tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_private_events_excluded_from_exports(tmp_path, monkeypatch):
+async def test_live_events_include_private_lane_and_explicit_filter_excludes_it(tmp_path, monkeypatch):
     write_policy(tmp_path, monkeypatch)
     seen = []
     app = make_app(tmp_path, seen)
     await posts(app, [(PRIVATE_IP, body(), "/v1/chat/completions"),
                       (OTHER_IP, body(), "/v1/chat/completions")])
-    events = app.state.store.events()
+    # Operators see every active lane. Consumers requesting a filtered export
+    # can also recognize legacy records without the newer origin field.
+    store = app.state.store
+    live = store.events()
+    assert {e["caller"]["source_address"] for e in live} == {PRIVATE_IP, OTHER_IP}
+    store.private_event_filter = app.state.origins.is_private_event
+    events = store.events()
     assert len(events) == 1
     assert events[0]["caller"]["source_address"] == OTHER_IP
     # untagged legacy rows from the private source are excluded too
-    app.state.store.event({"id": "legacy", "ts": 1.0, "caller": {"source_address": PRIVATE_IP}})
+    app.state.store.event({"id": "legacy", "ts": time.time(), "caller": {"source_address": PRIVATE_IP}})
     assert all(e["id"] != "legacy" for e in app.state.store.events())
 
 
@@ -219,8 +226,8 @@ def test_origin_defaults_are_neutral():
     o = Origin.parse({"name": "x", "source_networks": ["192.0.2.0/24"]})
     assert o.private is False and o.allowed_routes is None and o.allowed_paths is None
     assert o.strip_prefixes == [] and o.strip_keys == [] and o.maintenance is False
-    payload = {"model": "m", "metadata": {"dream_capture": 1, "eval": 2}}
-    assert o.sanitize(payload) == 0 and payload["metadata"] == {"dream_capture": 1, "eval": 2}
+    payload = {"model": "m", "metadata": {"trace_capture": 1, "eval": 2}}
+    assert o.sanitize(payload) == 0 and payload["metadata"] == {"trace_capture": 1, "eval": 2}
     assert o.route_allowed("anything") and o.path_allowed("/any")
 
 
@@ -232,7 +239,7 @@ async def test_no_policy_file_changes_nothing(tmp_path, monkeypatch, shared_acce
     (tmp_path / "global.flag").write_text("")  # gate applies only to configured origins
     seen = []
     app = make_app(tmp_path, seen, shared_access=shared_access)
-    md = {"dream_capture": {"tag": "t"}}
+    md = {"trace_capture": {"tag": "t"}}
     r = await post(app, PRIVATE_IP, body(metadata=md))
     assert PRIVATE_HEADER.lower() not in r.headers
     if shared_access:
@@ -313,16 +320,19 @@ def test_static_cidr_resolver_default_when_static_tags_given(tmp_path, monkeypat
     assert pol.classify(TAGGED_IP).name == "t" and pol.classify(OTHER_IP) is None
 
 
-def test_local_site_config_is_behavior_identical():
-    import pathlib
-    local = pathlib.Path(__file__).resolve().parents[1] / "deploy" / "origin_policy.local.json"
-    if not local.exists():
-        pytest.skip("site config is local-only")
-    raw = json.loads(local.read_text())
-    o = Origin.parse(raw["origins"][0])
-    assert raw["tag_resolver"] == "tailscale" and raw["origin_name_header"] is True
-    assert o.private and o.allowed_routes == ["auto"] and o.allowed_paths
-    assert o.strip_prefixes == ["dream_"] and set(o.strip_keys) == {"capture", "eval"}
+def test_distributed_origin_policy_example(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    example = Path(__file__).resolve().parents[1] / "examples" / "origin_policy.example.json"
+    monkeypatch.setenv("MODEL_ROUTER_ORIGIN_POLICY", str(example))
+    policy = OriginPolicy(str(tmp_path))
+    origin = policy.classify("192.0.2.10")
+    assert origin.private and origin.allowed_routes == ["auto"]
+    assert "/v1/chat/completions" in origin.allowed_paths
+    payload = {"example_trace_id": "demo", "capture": True, "model": "auto"}
+    origin.sanitize(payload)
+    assert payload == {"model": "auto"}
+    assert policy.classify("192.0.2.11") is None
 
 
 def test_readme_links_optional_extras():

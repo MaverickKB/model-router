@@ -1,3 +1,4 @@
+import { workloadLabel } from "./workload";
 import { sourceFriendlyName } from "./source-display";
 import { callerClientLabel, CallerIdentity } from "./caller-identity";
 import { sourceTimeLabel, sourceAgeLabel } from "./source-time";
@@ -18,7 +19,7 @@ export type CallerSource = {
   lastSeen: number;
 };
 
-function sourceKey(caller: ObservedCaller) {
+export function sourceKey(caller: ObservedCaller) {
   return caller.source_key || `addr:${caller.source_address}`;
 }
 
@@ -37,7 +38,7 @@ function displaySource(source: CallerSource, clients: Client[]) {
   ].sort();
   source.displayName =
     sourceFriendlyName(latest, clients) ||
-    latest.reported_name ||
+    (!latest.workload && latest.reported_name) ||
     source.address ||
     "Source address unavailable";
   source.labelSource = latest.source_label_source || "address";
@@ -298,9 +299,18 @@ export function CallerSourceDetails({
             <details key={caller.id} className="source-metadata-record">
               <summary>
                 <span className="source-metadata-summary">
-                  <strong>Software: {callerClientLabel(caller)}</strong>
+                  {caller.workload ? (
+                    <>
+                      <strong>{workloadLabel(caller)}</strong>
+                      <span>
+                        {caller.request_count ?? 1} observed · Last seen {sourceTimeLabel(caller.last_seen)}
+                      </span>
+                    </>
+                  ) : (
+                    <strong>Software: {callerClientLabel(caller)}</strong>
+                  )}
                   <span>
-                    {caller.reported_name && (
+                    {!caller.workload && caller.reported_name && (
                       <>Reported name: {caller.reported_name} · </>
                     )}
                     {caller.account_id
