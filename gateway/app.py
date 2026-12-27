@@ -6,6 +6,7 @@ import json
 import os
 import sqlite3
 import subprocess
+import threading
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -125,7 +126,13 @@ def create_app(state_dir: str | None = None, background=True, transport=None, sp
             )
             if addresses:
                 try:
-                    await asyncio.to_thread(store.source_names.refresh, addresses)
+                    stop = threading.Event()
+                    await asyncio.to_thread(store.source_names.refresh, addresses, stop)
+                except asyncio.CancelledError:
+                    # Cancelling to_thread alone leaves the executor running every
+                    # remaining lookup while the listener waits for re-exec.
+                    stop.set()
+                    raise
                 except (OSError, ValueError, subprocess.SubprocessError):
                     pass
             await asyncio.sleep(store.source_names.ttl / 2)

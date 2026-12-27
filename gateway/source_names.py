@@ -191,19 +191,25 @@ class SourceNames:
             self._tailnet_at = now
         return fresh
 
-    def refresh(self, addresses) -> dict[str, str]:
+    def refresh(
+        self, addresses, stop: threading.Event | None = None
+    ) -> dict[str, str]:
         """Resolve a bounded set of addresses. Call this off the request path."""
         now = time.monotonic()
         tailnet = self._tailnet_map(now)
         with self._lock:
             engines = dict(self._engines)
         for raw in addresses:
+            if stop is not None and stop.is_set():
+                break
             address = normalized_address(str(raw))
             if not address or address in LOOPBACK:
                 continue
             name = tailnet.get(address, "")
             if not name and private_v4(address):
                 name = dns_name(address, self.runner)
+                if stop is not None and stop.is_set():
+                    break
             if not name and private_v4(address):
                 name = mdns_name(address, self.runner)
             if not name:

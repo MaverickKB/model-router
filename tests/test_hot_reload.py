@@ -108,3 +108,37 @@ def test_reload_during_stream(tmp_path):
         process.wait(timeout=15)
         backend.shutdown()
         backend.server_close()
+
+
+def test_shutdown_skips_queued_hostname_lookups(tmp_path, monkeypatch):
+    import asyncio
+
+    from gateway.app import create_app
+
+    monkeypatch.setenv("MODEL_ROUTER_DISCOVERY_WORKER", "external")
+    started = threading.Event()
+    release = threading.Event()
+    lookups = []
+
+    def lookup(argv):
+        if "status" in argv:
+            return b""
+        lookups.append(argv)
+        started.set()
+        release.wait(5)
+        return b""
+
+    async def close_during_refresh():
+        app = create_app(str(tmp_path))
+        store = app.state.store
+        store.recent_source_addresses = lambda: ["192.0.2.1", "192.0.2.2"]
+        store.source_names.runner = lookup
+        try:
+            async with app.router.lifespan_context(app):
+                assert await asyncio.to_thread(started.wait, 5)
+        finally:
+            release.set()
+
+    # asyncio.run waits for executor threads exactly as the server does.
+    asyncio.run(close_during_refresh())
+    assert len(lookups) == 1
