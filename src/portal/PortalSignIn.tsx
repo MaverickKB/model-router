@@ -46,7 +46,7 @@ export function PortalSignIn({
       <p>
         {activating
           ? "Choose a password to activate your account."
-          : "Sign in to manage your API keys."}
+          : "Sign in to manage API keys and check usage. New here? Open the activation link from your administrator."}
       </p>
       <form
         className="paper"

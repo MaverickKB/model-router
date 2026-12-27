@@ -1,3 +1,4 @@
+import { windowLabel } from "../budget";
 import { useDraftGuard } from "../draftGuard";
 import { Check, Plus, Save } from "lucide-react";
 import { useState } from "react";
@@ -21,7 +22,7 @@ type Props = {
 function budgetLabel(level: AccountLevel) {
   const parts = [
     level.token_budget
-      ? `${level.token_budget.max_tokens.toLocaleString()} tokens / ${level.token_budget.window_seconds} s`
+      ? `${level.token_budget.max_tokens.toLocaleString()} tokens / ${windowLabel(level.token_budget.window_seconds)}`
       : "Unlimited tokens",
     level.max_concurrency === null
       ? "unlimited concurrency"

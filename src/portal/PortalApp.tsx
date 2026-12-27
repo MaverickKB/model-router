@@ -18,6 +18,7 @@ export function PortalApp() {
   const { status, me, signedOut, error, reload, signOut, setError } =
     usePortalState();
   const [tab, setTab] = useState<Tab>("Overview");
+  const [keyOpen, setKeyOpen] = useState(false);
   // An activation link is honoured even while another session is signed in:
   // the form stays until the token is consumed, and /activate issues the new session.
   const [token, setToken] = useState(hashToken);
@@ -67,6 +68,15 @@ export function PortalApp() {
               aria-current={tab === t ? "page" : undefined}
               className={tab === t ? "active" : ""}
               onClick={() => {
+                if (tab === t) return;
+                if (
+                  keyOpen &&
+                  !window.confirm(
+                    "Leave API keys? You will lose the only copy of your new key shown here.",
+                  )
+                )
+                  return;
+                if (t === "Overview" || t === "API keys") void reload();
                 setTab(t);
                 setError("");
               }}
@@ -89,13 +99,22 @@ export function PortalApp() {
         </div>
       )}
       <div className="workspace">
-        <main>
+        <main key={me.account.id + tab}>
           {tab === "Overview" && (
-            <PortalOverview me={me} onKeys={() => setTab("API keys")} />
+            <PortalOverview
+              me={me}
+              onUsage={() => setTab("Usage")}
+              onKeys={() => setTab("API keys")}
+            />
           )}
-          {tab === "Usage" && <PortalUsage onError={setError} />}
+          {tab === "Usage" && <PortalUsage />}
           {tab === "API keys" && (
-            <PortalKeys me={me} onChange={reload} onError={setError} />
+            <PortalKeys
+              onKeyOpen={setKeyOpen}
+              me={me}
+              onChange={reload}
+              onError={setError}
+            />
           )}
           {tab === "Devices" && (
             <PortalDevices me={me} onChange={reload} onError={setError} />

@@ -2,9 +2,7 @@
 .portal .workspace main {
   padding: 8px 12px 50px;
 }
-.portal-page {
-  max-width: 760px;
-}
+
 .portal-page .section-heading h1 {
   font-size: 22px;
   letter-spacing: -0.3px;
@@ -44,23 +42,21 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
-.usage-meter {
+.portal-budget {
   display: flex;
   flex-direction: column;
   gap: 14px;
 }
-.usage-line strong {
-  font-size: 12px;
-  font-weight: 500;
-}
 .usage-bar {
-  height: 6px;
+  height: 9px;
+  display: flex;
   margin-top: 8px;
   border-radius: 3px;
   background: #ffffff12;
   overflow: hidden;
 }
 .usage-bar > span {
+  flex-shrink: 0;
   display: block;
   height: 100%;
   background: var(--green);
@@ -147,4 +143,78 @@
 }
 .portal-password .saved {
   margin: 12px 0;
+}
+
+.portal-page {
+  max-width: 760px;
+  margin: 0 auto;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.portal-page .permission-group {
+  margin-block: 18px;
+}
+.portal-page .usage-line strong {
+  font-size: 20px;
+  font-weight: 600;
+}
+.usage-bar .reserved {
+  background: #ecb85a;
+}
+.portal-page .budget-warning,
+.portal-page [role="alert"] {
+  color: #ecb85a;
+}
+.portal-page .hint,
+.portal-list small,
+.portal-routes li > span:last-child {
+  font-size: 13px;
+  color: #adb2b8;
+}
+.portal .key-result details {
+  margin-block: 16px;
+}
+.portal .key-result summary {
+  cursor: pointer;
+}
+.portal-periods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-block: 16px;
+}
+.portal-periods [aria-pressed="true"] {
+  background: var(--green);
+  color: #141414;
+}
+.portal-page .usage-table :is(th, td) {
+  font-size: 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding-inline: 4px;
+}
+.portal .portal-confirm {
+  flex-wrap: wrap;
+}
+@media (max-width: 600px) {
+  .portal-page .portal-facts {
+    grid-template-columns: 1fr 1fr;
+  }
+  .portal-page .section-heading,
+  .portal-list li,
+  .portal-routes li {
+    flex-wrap: wrap;
+  }
+  .portal .workspace main {
+    padding-inline: 0;
+  }
+  .portal-page .usage-table {
+    table-layout: fixed;
+  }
+  .portal-periods button {
+    flex: 1;
+    min-height: 40px;
+    padding-inline: 4px;
+  }
 }

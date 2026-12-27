@@ -1,3 +1,4 @@
+import { windowLabel } from "../budget";
 import { useDraftGuard } from "../draftGuard";
 import { KeyRound, Link2, MonitorSmartphone, Save, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
@@ -209,7 +210,7 @@ export function AccountDetail({
                   >
                     <span>
                       <strong>{when(row.window_start)}</strong>
-                      <small>{row.window_seconds / 3600} h window</small>
+                      <small>{windowLabel(row.window_seconds)} window</small>
                     </span>
                     <small>
                       {row.estimated_tokens ? "≈ " : ""}

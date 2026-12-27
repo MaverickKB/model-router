@@ -217,7 +217,7 @@ export function LevelEditor({
           </p>
           <Field
             label="Token budget"
-            hint="Budgets are enforced most precisely when callers send max_tokens or the level has a concurrency limit."
+            hint="Each account gets its own budget, shared across all its keys. An accepted request may finish above the limit. At the limit, new requests are refused until the reset or until reserved tokens become available."
           >
             <div className="choice-line">
               <Choice

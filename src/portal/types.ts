@@ -1,4 +1,5 @@
 import type {
+  AccountUsage,
   KeyUsageEntry,
   ModelUsageEntry,
   TokenBudget,
@@ -36,16 +37,7 @@ export interface PortalLevel {
   token_budget: TokenBudget | null;
   max_concurrency: number | null;
 }
-export interface PortalUsage {
-  window_start: number;
-  window_seconds: number;
-  max_tokens: number | null;
-  used: number;
-  reserved: number;
-  active_requests: number;
-  max_concurrency: number | null;
-  resets_at: number;
-}
+export type PortalUsage = AccountUsage;
 export interface PortalUsageHistory {
   generated_at: number;
   ranges: UsageRanges;

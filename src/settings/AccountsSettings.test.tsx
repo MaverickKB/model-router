@@ -70,7 +70,7 @@ describe("Accounts settings", () => {
     };
     view.rerender(<AccountsSettings {...props} config={on} />);
     expect(summary()).toHaveTextContent("User accounts on · 1 level");
-    expect(summary()).toHaveTextContent("Portal: http://router.test/portal");
+    expect(summary()).toHaveTextContent("http://router.test/portal");
   });
 
   it("stale account settings draft is refused", async () => {

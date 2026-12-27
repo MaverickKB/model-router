@@ -107,6 +107,7 @@ describe("Accounts table", () => {
     );
     const row = screen.getByRole("button", { name: "Open account Dana" });
     expect(row).toHaveTextContent("42,100 of 200,000 tokens");
+    expect(row).toHaveTextContent("157,900 available · 0 reserved");
     await user.click(row);
     expect(await screen.findByText("laptop")).toBeVisible();
     const toggle = screen.getByRole("switch", { name: "Account enabled" });

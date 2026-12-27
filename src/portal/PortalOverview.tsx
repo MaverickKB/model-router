@@ -7,9 +7,11 @@ import { UsageMeter } from "./UsageMeter";
 export function PortalOverview({
   me,
   onKeys,
+  onUsage,
 }: {
   me: PortalMe;
   onKeys: () => void;
+  onUsage: () => void;
 }) {
   const level = me.level;
   return (
@@ -24,6 +26,31 @@ export function PortalOverview({
           </p>
         </div>
       </div>
+      {me.usage && (
+        <div className="permission-group">
+          <h2>Account usage</h2>
+          <UsageMeter usage={me.usage} />
+          <button className="subtle portal-cta" onClick={onUsage}>
+            View usage by key and model
+          </button>
+        </div>
+      )}
+      <div className="permission-group">
+        <h2>Connect</h2>
+        <p className="hint">
+          Point any OpenAI-compatible client at this address with one of your
+          keys.
+        </p>
+        <CopyValue
+          key={me.base_url}
+          value={me.base_url}
+          label="Copy base URL"
+        />
+        <button className="primary portal-cta" onClick={onKeys}>
+          <KeyRound size={16} />
+          {me.keys.length ? "Manage API keys" : "Create your first API key"}
+        </button>
+      </div>
       {level && (
         <div className="permission-group">
           <h2>What you can use</h2>
@@ -37,7 +64,7 @@ export function PortalOverview({
                   />
                   <strong>{route.name}</strong>
                   <span>
-                    {route.purpose ||
+                    {(route.purpose ? route.purpose + " · " : "") +
                       (route.ready ? "Ready" : "No engine is ready right now")}
                   </span>
                 </li>
@@ -60,28 +87,6 @@ export function PortalOverview({
           </dl>
         </div>
       )}
-      {me.usage && (
-        <div className="permission-group">
-          <h2>Limits</h2>
-          <UsageMeter usage={me.usage} />
-        </div>
-      )}
-      <div className="permission-group">
-        <h2>Connect</h2>
-        <p className="hint">
-          Point any OpenAI-compatible client at this address with one of your
-          keys.
-        </p>
-        <CopyValue
-          key={me.base_url}
-          value={me.base_url}
-          label="Copy base URL"
-        />
-        <button className="primary portal-cta" onClick={onKeys}>
-          <KeyRound size={16} />
-          {me.keys.length ? "Manage API keys" : "Create your first API key"}
-        </button>
-      </div>
     </section>
   );
 }

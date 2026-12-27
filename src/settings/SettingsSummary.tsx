@@ -1,3 +1,4 @@
+import { CopyValue } from "../CopyValue";
 import { sharingDescription } from "./ChangePreview";
 import { plural } from "../components";
 import type { AccountSummary, Config } from "../types";
@@ -167,9 +168,24 @@ export function SavedAccounts({
       </h2>
       <p>
         {settings.enabled
-          ? `User accounts on · ${plural(levels, "level")} · ${plural(accounts.length, "account")} (${pending} pending) · Portal: ${portalAddress(baseUrl)}`
+          ? `User accounts on · ${plural(levels, "level")} · ${plural(accounts.length, "account")} (${pending} pending)`
           : "User accounts off — user keys are refused. Levels and accounts can be prepared now."}
       </p>
+      {settings.enabled && (
+        <div>
+          <a href="/portal" target="_blank" rel="noopener noreferrer">
+            Open user portal
+          </a>
+          <p>
+            Share this address with activated users to manage keys and check
+            usage.
+          </p>
+          <CopyValue
+            value={portalAddress(baseUrl)}
+            label="Copy portal address"
+          />
+        </div>
+      )}
       <dl>
         <div>
           <dt>Device pre-registration</dt>

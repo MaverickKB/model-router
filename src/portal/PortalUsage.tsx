@@ -1,149 +1,179 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import { clockLabel, count } from "./format";
+import { count } from "./format";
 import type { PortalUsageHistory } from "./types";
+import { UsageMeter } from "./UsageMeter";
 
-const WINDOWS: [keyof PortalUsageHistory["ranges"], string][] = [
+type Period = keyof PortalUsageHistory["ranges"];
+const periods: [Period, string][] = [
   ["day", "Today"],
   ["week", "7 days"],
   ["month", "30 days"],
   ["all_time", "All time"],
 ];
 
-function tokens(value: number): string {
-  if (value >= 1_000_000) return (value / 1_000_000).toFixed(2) + "M";
-  if (value >= 1_000) return (value / 1_000).toFixed(1) + "k";
-  return String(value);
-}
-
-function money(value: number, currency: string): string {
-  if (!currency) return "—";
-  return currency + " " + value.toFixed(4);
-}
-
-export function PortalUsage({ onError }: { onError: (message: string) => void }) {
+export function PortalUsage() {
   const [history, setHistory] = useState<PortalUsageHistory | null>(null);
+  const [period, setPeriod] = useState<Period>("day");
+  const [revision, setRevision] = useState(0);
+  const [busy, setBusy] = useState(true);
+  const [error, setError] = useState("");
   useEffect(() => {
-    api<PortalUsageHistory>("/api/v1/portal/usage")
-      .then(setHistory)
-      .catch((e) => onError(e instanceof Error ? e.message : String(e)));
-  }, [onError]);
-  if (!history) {
-    return (
-      <section className="portal-page">
-        <h1>Usage</h1>
-        <p className="hint">Reading your usage…</p>
-      </section>
-    );
-  }
+    const controller = new AbortController();
+    const { signal } = controller;
+    let timer: number;
+    async function load() {
+      setBusy(true);
+      try {
+        const report = await api<PortalUsageHistory>("/api/v1/portal/usage", {
+          signal,
+        });
+        if (signal.aborted) return;
+        setHistory(report);
+        setError("");
+      } catch {
+        if (!signal.aborted)
+          setError("Could not refresh usage. Figures may be out of date.");
+      } finally {
+        if (!signal.aborted) {
+          setBusy(false);
+          timer = window.setTimeout(load, 30_000);
+        }
+      }
+    }
+    void load();
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [revision]);
+
+  const totals = history?.ranges[period];
   return (
     <section className="portal-page">
       <div className="section-heading">
         <div>
           <h1>Usage</h1>
           <p>
-            Tokens spent through your keys, by day, week, 30 days and all time.
+            {history &&
+              "Updated " +
+                new Date(history.generated_at * 1000).toLocaleTimeString() +
+                " · "}
+            Refreshes every 30 seconds
           </p>
         </div>
+        <button
+          className="subtle"
+          disabled={busy}
+          onClick={() => setRevision(revision + 1)}
+        >
+          {busy ? "Refreshing…" : "Refresh usage"}
+        </button>
       </div>
-      {history.live && (
+      {error && <p role="alert">{error}</p>}
+      {history?.live && (
         <div className="permission-group">
-          <h2>Current window</h2>
-          <p className="hint">
-            {history.live.max_tokens === null
-              ? count(history.live.used) + " tokens used · no token limit"
-              : count(history.live.used) +
-                " of " +
-                count(history.live.max_tokens) +
-                " tokens · resets " +
-                clockLabel(history.live.resets_at)}
-          </p>
+          <h2>Current account limits</h2>
+          <UsageMeter usage={history.live} />
         </div>
       )}
-      <div className="permission-group">
-        <h2>History</h2>
-        <table className="usage-table">
-          <thead>
-            <tr>
-              <th>Window</th>
-              <th>Prompt</th>
-              <th>Completion</th>
-              <th>Estimated</th>
-              <th>Total</th>
-              <th>Requests</th>
-              <th>Est. charge</th>
-            </tr>
-          </thead>
-          <tbody>
-            {WINDOWS.map(([key, label]) => {
-              const totals = history.ranges[key];
-              return (
-                <tr key={key}>
-                  <td>{label}</td>
-                  <td>{count(totals.prompt_tokens)}</td>
-                  <td>{count(totals.completion_tokens)}</td>
-                  <td>{count(totals.estimated_tokens)}</td>
-                  <td>{tokens(totals.total_tokens)}</td>
-                  <td>{count(totals.requests)}</td>
-                  <td>{money(history.charge[key], history.currency)}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-        {history.currency === "" && (
+      {history && totals && (
+        <div className="permission-group">
+          <h2>Usage history</h2>
           <p className="hint">
-            Your administrator has not set model prices, so only token counts
-            are shown.
+            These periods use UTC calendar days and include today. Changing the
+            view keeps your budget and reset time the same.
           </p>
-        )}
-      </div>
-      {history.keys.length > 0 && (
-        <div className="permission-group">
-          <h2>Per API key</h2>
-          <table className="usage-table">
-            <thead>
-              <tr>
-                <th>Key</th>
-                <th>Today</th>
-                <th>30 days</th>
-                <th>All time</th>
-              </tr>
-            </thead>
-            <tbody>
-              {history.keys.map((key) => (
-                <tr key={key.key_id}>
-                  <td>{key.name}</td>
-                  <td>{tokens(key.ranges.day.total_tokens)}</td>
-                  <td>{tokens(key.ranges.month.total_tokens)}</td>
-                  <td>{tokens(key.ranges.all_time.total_tokens)}</td>
+          <div
+            role="group"
+            className="portal-periods"
+            aria-label="History period"
+          >
+            {periods.map(([key, label]) => (
+              <button
+                key={key}
+                aria-pressed={period === key}
+                onClick={() => setPeriod(key)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <dl className="portal-facts">
+            <dt>Total tokens</dt>
+            <dd>
+              <strong>{count(totals.total_tokens)}</strong>
+            </dd>
+            <dt>Requests</dt>
+            <dd>{count(totals.requests)}</dd>
+            <dt>Input tokens</dt>
+            <dd>{count(totals.prompt_tokens)}</dd>
+            <dt>Output tokens</dt>
+            <dd>{count(totals.completion_tokens)}</dd>
+            <dt>Estimated tokens</dt>
+            <dd>{count(totals.estimated_tokens)}</dd>
+            {history.currency && (
+              <>
+                <dt>Estimated charge</dt>
+                <dd>
+                  {history.currency} {history.charge[period].toFixed(6)}
+                </dd>
+              </>
+            )}
+          </dl>
+          {!history.currency && (
+            <p className="hint">The administrator has not set model prices.</p>
+          )}
+          {history.currency && history.charge.unpriced_tokens > 0 && (
+            <p className="hint">
+              Charges exclude models without prices. Some usage in your history
+              has no price.
+            </p>
+          )}
+          {totals.requests === 0 && <p>No requests in this period.</p>}
+          {history.keys.length > 0 && (
+            <table className="usage-table">
+              <thead>
+                <tr>
+                  <th>API key</th>
+                  <th>Requests</th>
+                  <th>Tokens</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {history.models.length > 0 && (
-        <div className="permission-group">
-          <h2>Per model</h2>
-          <table className="usage-table">
-            <thead>
-              <tr>
-                <th>Model</th>
-                <th>30 days</th>
-                <th>All time</th>
-              </tr>
-            </thead>
-            <tbody>
-              {history.models.map((model) => (
-                <tr key={model.model}>
-                  <td>{model.model}</td>
-                  <td>{tokens(model.month.total_tokens)}</td>
-                  <td>{tokens(model.all_time.total_tokens)}</td>
+              </thead>
+              <tbody>
+                {history.keys.map((key) => (
+                  <tr key={key.key_id}>
+                    <td>
+                      {key.name === key.key_id ? "Revoked key" : key.name}
+                      <small>ID · {key.key_id.slice(-8)}</small>
+                    </td>
+                    <td>{count(key.ranges[period].requests)}</td>
+                    <td>{count(key.ranges[period].total_tokens)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {history.models.length > 0 && (
+            <table className="usage-table">
+              <thead>
+                <tr>
+                  <th>Model</th>
+                  <th>Requests</th>
+                  <th>Tokens</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {history.models.map((model) => (
+                  <tr key={model.model}>
+                    <td>{model.model}</td>
+                    <td>{count(model[period].requests)}</td>
+                    <td>{count(model[period].total_tokens)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
         </div>
       )}
     </section>

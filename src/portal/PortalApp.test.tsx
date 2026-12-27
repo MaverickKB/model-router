@@ -441,3 +441,99 @@ it("observed connections from one host on one key render as distinct rows withou
   ).toBe(false);
   errors.mockRestore();
 });
+
+it("distinguishes reserved tokens, exhausted budgets and busy request slots", async () => {
+  const me = fixtureMe();
+  const usage = me.usage!;
+  usage.reserved = 10_000;
+  stubFetch({
+    "GET /api/v1/portal/status": () => ({ body: enabled }),
+    "GET /api/v1/portal/me": () => ({ body: me }),
+  });
+  render(<PortalApp />);
+  const user = userEvent.setup();
+  expect(await screen.findByText("147,900 tokens available")).toBeVisible();
+  expect(screen.getByText(/10,000 tokens reserved/)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "API keys" }));
+  usage.reserved = 160_000;
+  usage.active_requests = 2;
+  await user.click(screen.getByRole("button", { name: "Overview" }));
+  expect(
+    await screen.findByText(/remaining tokens are reserved/),
+  ).toBeVisible();
+  expect(screen.getByText("0 tokens available")).toBeVisible();
+  expect(screen.getByText(/All request slots are busy/)).toBeVisible();
+  expect(screen.queryByText(/Budget reached/)).toBeNull();
+  await user.click(screen.getByRole("button", { name: "API keys" }));
+  usage.reserved = 0;
+  usage.active_requests = 0;
+  usage.used = 200_100;
+  await user.click(screen.getByRole("button", { name: "Overview" }));
+  expect(await screen.findByText(/Budget reached/)).toBeVisible();
+  expect(screen.getByRole("progressbar")).toHaveAttribute(
+    "aria-valuenow",
+    "200000",
+  );
+  expect(screen.getByText(/200,100 of 200,000/)).toBeVisible();
+});
+
+it("does not invent a cap or reset for an unlimited account", async () => {
+  const me = fixtureMe();
+  me.usage!.max_tokens = null;
+  me.usage!.max_concurrency = null;
+  stubFetch({
+    "GET /api/v1/portal/status": () => ({ body: enabled }),
+    "GET /api/v1/portal/me": () => ({ body: me }),
+  });
+  render(<PortalApp />);
+  expect(await screen.findByText("No token limit")).toBeVisible();
+  expect(screen.queryByRole("progressbar")).toBeNull();
+  expect(screen.queryByText(/resets/)).toBeNull();
+  expect(screen.getByText(/No concurrency limit/)).toBeVisible();
+});
+
+it("refreshes usage and switches history periods independently of the budget", async () => {
+  const me = fixtureMe();
+  const today = {
+    requests: 1,
+    prompt_tokens: 8,
+    completion_tokens: 3,
+    estimated_tokens: 0,
+    total_tokens: 11,
+  };
+  const all = {
+    ...today,
+    requests: 2,
+    total_tokens: 22,
+    prompt_tokens: 16,
+    completion_tokens: 6,
+  };
+  const ranges = { day: today, week: today, month: all, all_time: all };
+  const report = {
+    generated_at: 1700000000,
+    live: me.usage,
+    currency: "",
+    ranges,
+    keys: [{ key_id: "key1", name: "Notebook", ranges }],
+    models: [{ model: "demo", ...ranges }],
+  };
+  stubFetch({
+    "GET /api/v1/portal/status": () => ({ body: enabled }),
+    "GET /api/v1/portal/me": () => ({ body: me }),
+    "GET /api/v1/portal/usage": () => ({ body: report }),
+  });
+  render(<PortalApp />);
+  const user = userEvent.setup();
+  await user.click(
+    await screen.findByRole("button", { name: "View usage by key and model" }),
+  );
+  const tables = await screen.findAllByRole("table");
+  expect(within(tables[0]).getByText("11")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "30 days" }));
+  for (const table of tables)
+    expect(within(table).getByText("22")).toBeVisible();
+  expect(screen.getByText("157,900 tokens available")).toBeVisible();
+  report.live!.used = 200_000;
+  await user.click(screen.getByRole("button", { name: "Refresh usage" }));
+  expect(await screen.findByText(/Budget reached/)).toBeVisible();
+});
