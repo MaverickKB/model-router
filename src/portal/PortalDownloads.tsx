@@ -134,9 +134,14 @@ export function PortalDownloads({
       {packages && packages.length > 0 && (
         <div className="permission-group">
           <h2>Desktop app</h2>
-          {packages.some((file) => file.label.startsWith("Windows")) && (
-            <HelpLink guide="windows">Windows installation guide</HelpLink>
-          )}
+          <div className="download-links">
+            {packages.some((file) => file.label.startsWith("macOS")) && (
+              <HelpLink guide="mac">Mac installation guide</HelpLink>
+            )}
+            {packages.some((file) => file.label.startsWith("Windows")) && (
+              <HelpLink guide="windows">Windows installation guide</HelpLink>
+            )}
+          </div>
           <p className="hint">
             Keep your download private. Its one-time setup code expires in 30
             minutes, when you sign out, or when you download another copy for
@@ -144,9 +149,10 @@ export function PortalDownloads({
           </p>
           <p>
             Extract the whole archive. On Windows, run the included installer or
-            open the app. On Mac, open the app. If prompted, choose{" "}
-            <code>router-setup.json</code> from the same folder. Check the
-            server address and select <strong>Connect</strong>.
+            open the app. On Mac, keep both files together and open the app. If
+            prompted, choose <code>router-setup.json</code> from the same
+            folder. Check the server address and select <strong>Connect</strong>
+            .
           </p>
           <p className="hint">
             Preview builds. The Mac app is signed locally and Windows has no

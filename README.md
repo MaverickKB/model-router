@@ -16,6 +16,7 @@ Choose **Help** beside the connection indicator or on the sign-in screen. The gu
 | --- | --- | --- |
 | Administrators | `/assets/help/admin.html` | Connect engines, invite users, reset access, set limits and diagnose requests |
 | Account holders | `/assets/help/portal.html` | Activate an account, chat, check usage and connect apps |
+| Mac users | `/assets/help/mac.html` | Set up on Apple silicon, connect and recover access |
 | Windows users | `/assets/help/windows.html` | Extract a personalized download, install and recover access |
 
 The built site serves these guides from [public/assets/help](public/assets/help). Include the directory and its styles and script when deploying assets. Each guide is public and contains no account data. See [device setup and site-specific guides](docs/ACCOUNT_ROUTING.md#publish-a-windows-walkthrough).

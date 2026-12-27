@@ -4,7 +4,7 @@ export function HelpLink({
   guide,
   children = "Help",
 }: {
-  guide: "admin" | "portal" | "windows";
+  guide: "admin" | "portal" | "windows" | "mac";
   children?: string;
 }) {
   return (

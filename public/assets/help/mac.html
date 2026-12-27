@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Set up the desktop app on Mac · Model Router Help</title>
+    <link rel="stylesheet" href="help.css" />
+    <script defer src="help.js"></script>
+  </head>
+  <body id="top">
+    <header>
+      <span>Model Router <b>/</b> Help</span
+      ><a href="portal.html">Portal help ↗</a>
+    </header>
+    <div class="layout">
+      <aside hidden>
+        <label for="find">Search this guide</label>
+        <input
+          id="find"
+          type="search"
+          placeholder="Find a topic…"
+          autocomplete="off"
+        />
+        <nav aria-label="Topics"></nav>
+      </aside>
+      <main>
+        <small>Mac guide</small>
+        <h1>Set up the desktop app on Mac</h1>
+        <p class="intro">
+          Start with an invitation and an Apple silicon Mac. Leave this guide
+          open while you connect.
+        </p>
+
+        <p id="results" role="status"></p>
+        <section id="invitation">
+          <h2>Activate your account</h2>
+          <p>
+            Use the invitation from your administrator. Check the site address,
+            set a password and choose <strong>Activate account</strong>. Save
+            your username and portal address. For later visits, sign in with
+            your username and password. Ask for a new link if your invitation
+            has expired.
+          </p>
+        </section>
+        <section id="download">
+          <h2>Download the Apple silicon app</h2>
+          <ol>
+            <li>
+              Check <strong>Apple menu → About This Mac</strong> for an Apple
+              chip. Ask your administrator for a compatible version if you have
+              an Intel Mac.
+            </li>
+            <li>
+              In the portal, open <strong>Downloads</strong>. Choose a ready
+              chat route and click <strong>macOS · Apple silicon</strong> under
+              <strong>Desktop app</strong>. If the button is missing, ask
+              whether your administrator offers a Mac build.
+            </li>
+            <li>
+              Stay signed in until you connect. The ZIP contains a private setup
+              code that expires in 30 minutes. Signing out or downloading
+              another Mac copy invalidates it. Keep only the newest download.
+            </li>
+          </ol>
+        </section>
+        <section id="finder">
+          <h2>Open the app in Finder</h2>
+          <p>
+            In Downloads, double-click the ZIP if your browser hasn't expanded
+            it. Open the extracted folder. Keep the app and
+            <code>router-setup.json</code> together. You can move the whole
+            folder to Applications. Double-click the app.
+          </p>
+          <p>
+            <strong>If macOS blocks the app, stop.</strong> A locally signed
+            preview may fail Apple's verification. Ask your administrator for a
+            signed and notarized release. Leave Mac security settings in place.
+          </p>
+        </section>
+        <section id="connect">
+          <h2>Connect and send a first message</h2>
+          <p>
+            Check the address with your administrator before you select
+            <strong>Connect</strong>. If needed, select
+            <strong>Choose router-setup.json</strong> and pick the file in the
+            extracted folder. Use HTTPS for public connections. Only confirm
+            private HTTP on a trusted network after checking the destination.
+          </p>
+          <p>
+            Choose a route, send a short question and wait for an answer. In the
+            portal, open <strong>Usage</strong> to check the request. After a
+            successful connection, remove the personal ZIP and any leftover
+            setup file. Keep the app. Next time, choose
+            <strong>Open saved workspace</strong>.
+          </p>
+        </section>
+        <section id="recovery">
+          <h2>Troubleshoot a connection</h2>
+          <p>
+            <strong>Cannot reach the router?</strong> Check your network or VPN.
+            The browser and desktop app have separate network access. For a
+            trusted LAN router, check
+            <strong
+              >System Settings → Privacy &amp; Security → Local Network</strong
+            >
+            for the app, then quit and reopen it. If it is missing or still
+            fails, contact your administrator.
+          </p>
+          <p>
+            <strong>Setup expired or already used?</strong> Try the saved
+            workspace first. For a new installation, get a fresh download and
+            select its setup file.
+          </p>
+          <p>
+            <strong>Lost device or rejected key?</strong> In
+            <strong>API keys</strong>, revoke the affected key. On your trusted
+            Mac, create a replacement. In <strong>Downloads</strong> select
+            <strong>Copy desktop address</strong>. Use
+            <strong>Connect with a personal API key</strong> with that same
+            address and account to reopen the local workspace. Keep the key
+            private.
+          </p>
+        </section>
+        <footer><a href="#top">Back to top ↑</a></footer>
+      </main>
+    </div>
+  </body>
+</html>

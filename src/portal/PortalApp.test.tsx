@@ -635,6 +635,11 @@ it("discards stale chat on an account change and offers only available packages"
             label: "Windows",
             size: 1048576,
           },
+          {
+            url: "/api/v1/portal/downloads/desktop-mac-arm64.zip",
+            label: "macOS · Apple silicon",
+            size: 2097152,
+          },
         ],
       },
     }),
@@ -662,7 +667,10 @@ it("discards stale chat on an account change and offers only available packages"
   expect(
     screen.getByRole("button", { name: "Download config.yaml" }),
   ).toBeEnabled();
-  expect(screen.queryByRole("button", { name: /macOS/ })).toBeNull();
+  expect(screen.getByRole("button", { name: /macOS/ })).toBeEnabled();
+  expect(
+    screen.getByRole("link", { name: "Mac installation guide" }),
+  ).toHaveAttribute("href", "/assets/help/mac.html");
 });
 
 it("offers only assigned tasks and keeps remote image links opt-in", async () => {
